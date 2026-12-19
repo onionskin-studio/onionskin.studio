@@ -1,66 +1,13 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
+import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
-const FPS = 24, PROPS = ["x", "y", "rotation", "scale", "opacity", "fill"]; // the animatable ones
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const HEX = /^#[0-9a-f]{6}$/i;
-
-// ---- easing and tweening (from anymcp.chat's Pop Art Studio, runtime/canvas.mjs) ----
-const bez = (x1, y1, x2, y2) => (x) => {
-  const B = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-  let lo = 0, hi = 1;
-  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; B(x1, x2, m) < x ? (lo = m) : (hi = m); }
-  return B(y1, y2, (lo + hi) / 2);
-};
-const bounce = (x) => { const n = 7.5625, d = 2.75; return x < 1 / d ? n * x * x : x < 2 / d ? n * (x -= 1.5 / d) * x + 0.75 : x < 2.5 / d ? n * (x -= 2.25 / d) * x + 0.9375 : n * (x -= 2.625 / d) * x + 0.984375; };
-const EASES = { linear: (x) => x, ease: bez(0.25, 0.1, 0.25, 1), "ease-in": bez(0.42, 0, 1, 1), "ease-out": bez(0, 0, 0.58, 1), "ease-in-out": bez(0.42, 0, 0.58, 1),
-  back: (x) => 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2, bounce, elastic: (x) => (x <= 0 || x >= 1 ? x : 2 ** (-10 * x) * Math.sin(((x * 10 - 0.75) * 2 * Math.PI) / 3) + 1) };
-const easeOf = (e = "linear") => {
-  const st = /^steps\((\d+)\)$/.exec(e), cb = /^cubic-bezier\(([^)]*)\)$/.exec(e), n = cb?.[1].split(",").map(Number);
-  return EASES[e] ?? (st && +st[1] >= 1 ? (x) => Math.floor(x * +st[1]) / +st[1] : n?.length === 4 && n.every(Number.isFinite) && [n[0], n[2]].every((v) => v >= 0 && v <= 1) ? bez(...n) : null);
-};
-const tween = (a, b, e) => typeof a === "number" && typeof b === "number" ? a + (b - a) * e
-  : HEX.test(a) && HEX.test(b) ? "#" + [1, 3, 5].map((i) => Math.round(clamp(tween(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), e), 0, 255)).toString(16).padStart(2, "0")).join("")
-  : e < 1 ? a : b;
-const sample = (keys, t) => {
-  const i = keys.findIndex((k) => k.t >= t);
-  if (i < 0) return keys.at(-1).value;
-  if (i === 0) return keys[0].value;
-  const a = keys[i - 1], b = keys[i];
-  return tween(a.value, b.value, (easeOf(b.ease) ?? EASES.ease)((t - a.t) / (b.t - a.t || 1)));
-};
-const EASE_LIST = ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "back", "bounce", "elastic", "steps(4)", "steps(8)", "cubic-bezier(0.2,0.8,0.2,1)", "cubic-bezier(0.7,0,0.3,1)"];
-
-// ---- the document ----
-const uid = () => Math.random().toString(36).slice(2, 8);
-const layer = (type, extra = {}) => ({ id: uid(), name: type, type, x: 320, y: 200, w: 120, h: 120, rotation: 0, scale: 1, opacity: 1, fill: "#7b4bd6", stroke: "#1a1a1a", strokeWidth: 0, keys: {}, ...extra });
-const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: true, layers: [
-  layer("rect", { id: "ground", name: "Ground", y: 362, w: 520, h: 8, fill: "#1a1a1a" }),
-  layer("ellipse", { id: "ball", name: "Ball", y: 120, w: 70, h: 70, keys: { y: [{ t: 0, value: 120, ease: "linear" }, { t: 1, value: 323, ease: "linear" }, { t: 2, value: 120, ease: "linear" }] } }),
-  layer("text", { id: "title", name: "Title", text: "Bounce", size: 36, x: 320, y: 50, w: 0, h: 0, fill: "#1a1a1a" }),
-] });
-// A document from outside (a share link, local storage): only what the editor knows, images only as data URLs.
-function clean(d) {
-  if (!d || !Array.isArray(d.layers)) return null;
-  const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
-  return { w: 640, h: 400, bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
-    layers: d.layers.filter((L) => ["rect", "ellipse", "text", "image"].includes(L?.type)).slice(0, 100).map((L) => {
-      const keys = {};
-      for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
-      for (const p in keys) if (!keys[p].length) delete keys[p];
-      return { ...layer(L.type), id: String(L.id ?? uid()).slice(0, 40), name: String(L.name ?? L.type).slice(0, 60), x: num(L.x, 320), y: num(L.y, 200), w: num(L.w, 120), h: num(L.h, 120),
-        rotation: num(L.rotation, 0), scale: num(L.scale, 1), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
-        hidden: !!L.hidden, keys, ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 200), size: clamp(num(L.size, 36), 4, 400) }),
-        ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }) };
-    }) };
-}
-
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false;
 const cur = () => doc.layers.find((L) => L.id === sel);
-const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
 
 // ---- drawing ----
-const imgs = new Map();
+const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
@@ -75,7 +22,7 @@ function draw(g, t, s = 1, ghost) {
     (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = "round");
     if (L.type === "text") {
       (g.font = `700 ${L.size}px system-ui, sans-serif`), (g.textAlign = "center"), (g.textBaseline = "middle");
-      (L.w = Math.ceil(g.measureText(L.text).width) || 10), (L.h = Math.round(L.size * 1.2));
+      textBox.set(L, [Math.ceil(g.measureText(L.text).width) || 10, Math.round(L.size * 1.2)]); // measured, never saved
       g.fillText(L.text, 0, 0);
       if (L.strokeWidth > 0) g.strokeText(L.text, 0, 0);
     } else if (L.type === "image") {
@@ -94,7 +41,7 @@ const cv = $("#stage"), g = cv.getContext("2d"), DPR = Math.min(2, devicePixelRa
 (cv.width = 640 * DPR), (cv.height = 400 * DPR);
 const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.duration : clamp(t, 0, doc.duration));
 function handles(L) {
-  const x = at(L, "x", T), y = at(L, "y", T), a = (at(L, "rotation", T) * Math.PI) / 180, sc = at(L, "scale", T), hw = (L.w * sc) / 2, hh = (L.h * sc) / 2;
+  const x = at(L, "x", T), y = at(L, "y", T), a = (at(L, "rotation", T) * Math.PI) / 180, sc = at(L, "scale", T), [w, h] = dims(L), hw = (w * sc) / 2, hh = (h * sc) / 2;
   const p = (u, v) => [x + u * Math.cos(a) - v * Math.sin(a), y + u * Math.sin(a) + v * Math.cos(a)];
   return { x, y, a, hw, hh, scale: p(hw, hh), rotate: p(0, -hh - 28) };
 }
@@ -148,6 +95,7 @@ let saveTimer = 0;
 function changed() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem("onionskin:doc", JSON.stringify(doc)); } catch { toast("Couldn't save locally: the images may be too big"); } }, 300);
+  clearTimeout(cloudTimer), (cloudTimer = setTimeout(cloudSave, 600));
   paint(), refresh(), drawLayers(), drawTracks();
 }
 function rebuild() { ($("#duration").value = doc.duration), ($("#loop").checked = doc.loop), buildInspector(), changed(); }
@@ -179,7 +127,8 @@ function hit(px, py) {
     if (L.hidden) continue;
     const dx = px - at(L, "x", T), dy = py - at(L, "y", T), a = (-at(L, "rotation", T) * Math.PI) / 180, sc = at(L, "scale", T) || 1e-6;
     const u = (dx * Math.cos(a) - dy * Math.sin(a)) / sc, v = (dx * Math.sin(a) + dy * Math.cos(a)) / sc;
-    if (L.type === "ellipse" ? (u / (L.w / 2)) ** 2 + (v / (L.h / 2)) ** 2 <= 1 : Math.abs(u) <= Math.max(L.w / 2, 4) && Math.abs(v) <= Math.max(L.h / 2, 4)) return L;
+    const [w, h] = dims(L);
+    if (L.type === "ellipse" ? (u / (w / 2)) ** 2 + (v / (h / 2)) ** 2 <= 1 : Math.abs(u) <= Math.max(w / 2, 4) && Math.abs(v) <= Math.max(h / 2, 4)) return L;
   }
 }
 let drag = null;
@@ -456,53 +405,87 @@ async function fromLink() {
   history.replaceState(null, "", location.pathname);
 }
 
-// ---- critique rounds ----
-const AXES = ["timing", "easing", "staging", "clarity"];
-let rounds = []; // [{round, scores, summary, applied: [titles], skipped: [titles]}]
-function filmstrip(n = 8) {
-  const c = document.createElement("canvas"), gg = c.getContext("2d");
-  (c.width = doc.w / 2), (c.height = doc.h / 2);
-  return [...Array(n).keys()].map((i) => (draw(gg, (i * doc.duration) / (doc.loop ? n : n - 1), 0.5), c.toDataURL("image/jpeg", 0.8).split(",")[1]));
+// ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
+let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null;
+async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
+  if (!user || !sceneId) return;
+  const j = JSON.stringify(doc);
+  if (j === savedJSON) return;
+  savedJSON = j;
+  const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
+  if (error) (savedJSON = ""), toast("Couldn't save: " + error.message);
 }
-$("#critique").onclick = (e) => busy(e.currentTarget, "Watching the animation…", async () => {
-  pause();
-  const out = $("#critout");
-  out.innerHTML = '<p class="hint">Scoring timing, easing, staging and clarity…</p>';
-  const lean = JSON.parse(JSON.stringify(doc, (k, v) => (k === "src" ? undefined : v)));
-  const res = await fetch("/api/critique", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ doc: lean, frames: filmstrip(), previous: rounds.slice(-4) }) });
-  const j = await res.json().catch(() => ({ error: `The critique failed (${res.status})` }));
-  if (!res.ok || j.error) return void (out.innerHTML = ""), out.append(Object.assign(document.createElement("p"), { className: "err", textContent: j.error || "The critique failed" }));
-  const r = { round: rounds.length + 1, scores: j.scores, summary: j.summary, applied: [], skipped: [] };
-  rounds.push(r), showRound(r, j.fixes ?? []);
+async function pull(id = sceneId, touch = false) { // open a scene, or take the agent's change to it
+  if (!id) return;
+  const { data } = await sb.from("scenes").select("id,doc").eq("id", id).maybeSingle();
+  const d = clean(data?.doc);
+  if (!d) return toast("Couldn't open that scene");
+  const j = JSON.stringify(d), fresh = sceneId === id;
+  (sceneId = id), (savedJSON = j);
+  if (j !== JSON.stringify(doc)) {
+    clearTimeout(cloudTimer), pause(), snap(), (doc = d), (selKey = null);
+    if (!cur()) sel = null;
+    (T = clamp(T, 0, doc.duration)), rebuild();
+    if (fresh) toast("The agent changed the scene (Undo takes it back)");
+  }
+  if (touch) await sb.from("scenes").update({ updated_at: new Date().toISOString() }).eq("id", id); // the agent works on the most recent scene
+}
+async function listScenes() {
+  const { data } = await sb.from("scenes").select("id,name").order("updated_at", { ascending: false });
+  $("#scenes").replaceChildren(...(data ?? []).map((r) => new Option(r.name, r.id, false, r.id === sceneId)));
+  return data ?? [];
+}
+async function signedIn(session) {
+  const u = session?.user ?? null;
+  if (u?.id === user?.id) return;
+  (user = u), ($("#signedout").hidden = !!user), ($("#signedin").hidden = !user);
+  if (channel) sb.removeChannel(channel), (channel = null);
+  if (!user) return void ((sceneId = null), window.anymcp?.refresh?.());
+  let list = await listScenes();
+  if (!list.length) await sb.from("scenes").insert({ name: "My first scene", doc }), (list = await listScenes()); // what they made signed out becomes their first scene
+  await pull(list[0].id), listScenes();
+  channel = sb.channel("scenes").on("postgres_changes", { event: "UPDATE", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, (p) => p.new.id === sceneId && pull()).subscribe();
+  loadBar();
+}
+sb.auth.onAuthStateChange((_e, s) => setTimeout(() => signedIn(s)));
+$("#signin").onsubmit = (e) => (e.preventDefault(), busy(e.submitter, "Sending…", async () => {
+  const { error } = await sb.auth.signInWithOtp({ email: $("#email").value.trim(), options: { emailRedirectTo: location.origin + location.pathname } });
+  if (error) throw error;
+  toast("Check your email for the sign-in link");
+}));
+$("#signout").onclick = () => sb.auth.signOut();
+$("#scenes").onchange = (e) => pull(e.target.value, true);
+$("#newscene").onclick = async () => {
+  const name = prompt("Name the new scene", "Untitled")?.trim();
+  if (!name) return;
+  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: { ...demo(), layers: [] } }).select("id").single();
+  if (error) return toast(error.message);
+  await pull(data.id), listScenes();
+};
+function loadBar() {
+  window.anymcp = Object.assign(window.anymcp || {}, { token: async () => (await sb.auth.getSession()).data.session?.access_token ?? null });
+  if (document.querySelector("script[data-anymcp]")) return window.anymcp.refresh?.();
+  const s = Object.assign(document.createElement("script"), { src: "https://anymcp.chat/bar.js?v=2", defer: true });
+  Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique" });
+  document.body.append(s);
+}
+async function turnOn() { // a fresh token for the agent's calls to /mcp (making one revokes the old)
+  const { data, error } = await sb.rpc("token_create", { name: "anymcp" });
+  if (error) return toast(error.message);
+  window.anymcp?.enable?.(data);
+}
+addEventListener("anymcp:enable-request", turnOn);
+addEventListener("anymcp:changed", () => pull());
+addEventListener("anymcp:status", (e) => {
+  const on = !!e.detail?.on;
+  ($("#agenton").hidden = on), ($("#agentoff").hidden = !on);
+  $("#agentstate").textContent = on ? "Your agent is on. Ask it in the chat bar for a critique, or to animate something for you." : AGENT_OFF;
 });
-function showRound(r, fixes) {
-  const out = $("#critout"), el = (tag, props = {}, ...kids) => { const x = Object.assign(document.createElement(tag), props); x.append(...kids); return x; };
-  const scores = el("div", { className: "scores" }, ...AXES.map((a) => el("div", {}, el("span", { textContent: a[0].toUpperCase() + a.slice(1) }), el("meter", { min: 0, max: 10, low: 5, high: 8, optimum: 10, value: +r.scores?.[a] || 0 }), el("b", { textContent: +r.scores?.[a] || "–" }))));
-  const list = el("ol", { className: "fixes" });
-  const apply = (f, li) => { snap(), applyFix(f), r.applied.push(f.title), li.classList.add("done"), li.querySelector(".row").replaceChildren(el("span", { className: "hint", textContent: "Applied. Undo to take it back." })), rebuild(); };
-  for (const f of fixes) {
-    const li = el("li", {}, el("b", { textContent: f.title }), el("p", { textContent: f.why }));
-    li.append(el("div", { className: "row" }, el("button", { type: "button", textContent: "Apply", onclick: () => apply(f, li) }),
-      el("button", { type: "button", textContent: "Skip", onclick: () => { r.skipped.push(f.title), li.classList.add("done"), li.querySelector(".row").replaceChildren(el("span", { className: "hint", textContent: "Skipped." })); } })));
-    list.append(li);
-  }
-  const allBtn = el("button", { type: "button", textContent: "Apply all", onclick: () => list.querySelectorAll("li:not(.done) .row button:first-child").forEach((b) => b.click()) });
-  out.replaceChildren(el("p", { className: "hint", textContent: `Round ${r.round}` }), scores, el("p", { textContent: r.summary || "" }), ...(fixes.length ? [list, el("div", { className: "row" }, allBtn)] : [el("p", { className: "hint", textContent: "No fixes proposed." })]));
-  $("#critique").textContent = "Run another round";
-}
-function applyFix(f) {
-  const ALLOWED = [...PROPS, "w", "h", "stroke", "strokeWidth", "size", "text"];
-  const ok = (p, v) => (p === "fill" || p === "stroke" ? HEX.test(v) : p === "text" ? typeof v === "string" : Number.isFinite(v));
-  for (const c of f.changes ?? []) {
-    const L = doc.layers.find((l) => l.id === c.layer);
-    if (!L || !ALLOWED.includes(c.prop)) continue;
-    if (Array.isArray(c.keys) && PROPS.includes(c.prop)) {
-      const ks = c.keys.filter((k) => Number.isFinite(k?.t) && ok(c.prop, k.value)).map((k) => ({ t: Math.round(clamp(k.t, 0, doc.duration) * FPS) / FPS, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
-      ks.length ? (L.keys[c.prop] = ks.filter((k, i) => !i || k.t !== ks[i - 1].t)) : delete L.keys[c.prop];
-    } else if (ok(c.prop, c.value)) delete L.keys[c.prop], (L[c.prop] = c.prop === "opacity" ? clamp(c.value, 0, 1) : c.value);
-  }
-  if (Number.isFinite(f.duration)) (doc.duration = clamp(f.duration, 0.2, 20)), (T = clamp(T, 0, doc.duration));
-}
+const AGENT_OFF = "Turn on the agent to get critiques. It runs on your own Claude account; setup takes a couple of minutes.";
+$("#agentstate").textContent = AGENT_OFF;
+$("#agenton").onclick = turnOn;
+$("#agentoff").onclick = async () => { if (confirm("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.")) await window.anymcp?.disable?.(), await sb.rpc("token_revoke", { name: "anymcp" }); };
 
 rebuild();
 fromLink();

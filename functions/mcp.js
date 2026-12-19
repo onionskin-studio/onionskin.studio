@@ -1,0 +1,219 @@
+// POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
+// Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
+// Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
+import { PROPS, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { INSTRUCTIONS } from "./_lib/instructions.js";
+import { Resvg, initWasm } from "./_lib/resvg.mjs";
+import wasm from "./_lib/resvg.wasm";
+import font from "./_lib/inter700.bin";
+
+// ---- rendering: the scene as SVG, then PNG ----
+let ready;
+async function png(svg) {
+  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
+  const r = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(font)], defaultFontFamily: "Inter", loadSystemFonts: false } }), img = r.render(), out = img.asPng();
+  img.free?.(), r.free?.();
+  return out;
+}
+const b64 = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+async function filmstrip(doc, times, cellW) {
+  const s = cellW / doc.w, ch = Math.round(doc.h * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
+  let body = "";
+  times.forEach((t, i) => {
+    const x = (i % cols) * (cellW + gap), y = Math.floor(i / cols) * (ch + lab + gap);
+    body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${i + 1} · t=${t.toFixed(2)}s</text>`;
+    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="0 0 ${doc.w} ${doc.h}">${frameSvg(doc, t)}</svg>`;
+  });
+  const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
+  return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
+}
+
+// ---- the database (service key; every query is scoped to the caller's user id) ----
+async function db(env, path, init = {}) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json", prefer: "return=representation", ...init.headers } });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`The database said no (${r.status})`);
+  return j;
+}
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function userOf(request, env) {
+  const tok = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (!tok) return null;
+  if (tok.startsWith("onion_")) {
+    const hash = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tok)));
+    return (await db(env, `api_tokens?hash=eq.${hash}&select=user_id`))[0]?.user_id ?? null;
+  }
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${tok}` } });
+  return r.ok ? (await r.json()).id : null;
+}
+async function load(env, uid, id) {
+  if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
+  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=updated_at.desc&limit=1&select=id,name,doc,history,crit`);
+  if (!row) throw new Error(id ? "No such scene" : "No scenes yet: ask the user to open onionskin.studio while signed in, or call new_scene");
+  return { ...row, doc: clean(row.doc) ?? demo(), history: Array.isArray(row.history) ? row.history : [], crit: row.crit ?? {} };
+}
+async function save(env, row, doc, extra = {}) { // keeps the doc before as an undo step
+  const d = clean(doc);
+  if (JSON.stringify(d) === JSON.stringify(row.doc)) throw new Error("That changes nothing in the scene");
+  const history = [...row.history, row.doc];
+  while (history.length > 30 || (history.length > 1 && JSON.stringify(history).length > 3e6)) history.shift();
+  await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ doc: d, history, updated_at: new Date().toISOString(), ...extra }) });
+  return d;
+}
+const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg,
+  layers_bottom_to_top: d.layers.map((L) => ({ ...L, ...(L.src !== undefined && { src: "(image)" }) })) });
+const findLayer = (d, id) => d.layers.find((L) => L.id === id) ?? (() => { throw new Error(`No layer "${id}". Layers: ${d.layers.map((L) => `${L.id} (${L.name})`).join(", ") || "none"}`); })();
+const evenly = (d, n) => [...Array(n).keys()].map((i) => +((i * d.duration) / (d.loop ? n : n - 1)).toFixed(3));
+
+// ---- the tools ----
+const SCENE = { type: "string", description: "Scene id; leave out for the scene the user has open (their most recent)" };
+const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
+const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
+  name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number", description: "degrees" },
+  scale: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
+  text: { type: "string", description: "text layers" }, size: { type: "number", description: "text layers: font size px" }, hidden: { type: "boolean" } } };
+const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
+  t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
+const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+const RO = { readOnlyHint: true };
+const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
+const check = (p, v) => {
+  if (p === "fill" || p === "stroke" ? !HEX.test(v) : p === "text" || p === "name" ? typeof v !== "string" : p === "hidden" ? typeof v !== "boolean" : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+};
+
+const TOOLS = [
+  { name: "list_scenes", description: "The user's scenes, most recent (the open one) first.", inputSchema: obj({}), annotations: RO,
+    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
+  { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+    run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
+  { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Watch this before every critique and after every fix.",
+    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" } }), annotations: RO,
+    run: async (a, { env, uid }) => {
+      const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
+      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`)];
+    } },
+  { name: "new_scene", description: "Start a new scene (it becomes the open one). demo: start from the bouncing-ball demo instead of an empty canvas.", inputSchema: obj({ name: { type: "string" }, demo: { type: "boolean" } }, ["name"]),
+    run: async (a, { env, uid }) => {
+      const d = a.demo ? demo() : { ...demo(), layers: [] };
+      const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d }) });
+      return text({ created: row.id, name: row.name });
+    } },
+  { name: "add_layer", description: "Add a rect, ellipse or text layer on top. x/y is its centre on the 640×400 canvas.", inputSchema: obj({ scene: SCENE, type: { type: "string", enum: ["rect", "ellipse", "text"] }, props: LAYER_PROPS }, ["type"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), p = a.props ?? {};
+      for (const k in p) check(k, p[k]);
+      const L = layer(a.type, { name: a.type, ...(a.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p });
+      const d = await save(env, row, { ...row.doc, layers: [...row.doc.layers, L] });
+      return text({ added: d.layers.at(-1).id, scene: view(row, d) });
+    } },
+  { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" } }, ["layer", "props"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer);
+      if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
+      for (const [p, v] of Object.entries(a.props ?? {})) {
+        check(p, v);
+        if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
+          if (a.at === undefined) throw new Error(`${p} is animated: pass at, or use set_keyframes`);
+          const t = clamp(a.at, 0, d.duration), ks = (L.keys[p] ??= []), k = ks.find((k) => Math.abs(k.t - t) < 1e-3);
+          k ? ((k.value = v), a.ease && (k.ease = a.ease)) : ks.push({ t, value: v, ease: a.ease ?? "ease" });
+          ks.sort((x, y) => x.t - y.t);
+        } else L[p] = v;
+      }
+      return text({ scene: view(row, await save(env, row, d)) });
+    } },
+  { name: "set_keyframes", description: "Replace one property's whole keyframe track (send every key it needs). keys: [] removes the track, leaving the property still at its first key's value.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, prop: { type: "string", enum: PROPS }, keys: KEYS }, ["layer", "prop", "keys"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer);
+      for (const k of a.keys) { check(a.prop, k.value); if (!Number.isFinite(k.t)) throw new Error("Every key needs a time t"); if (k.ease && !easeOf(k.ease)) throw new Error(`Unknown ease ${k.ease}`); }
+      if (!a.keys.length) { if (L.keys[a.prop]?.length) L[a.prop] = L.keys[a.prop][0].value; delete L.keys[a.prop]; }
+      else L.keys[a.prop] = a.keys.map((k) => ({ t: clamp(k.t, 0, d.duration), value: k.value, ease: k.ease ?? "ease" })).sort((x, y) => x.t - y.t);
+      return text({ scene: view(row, await save(env, row, d)) });
+    } },
+  { name: "remove_layer", description: "Delete a layer.", inputSchema: obj({ scene: SCENE, layer: { type: "string" } }, ["layer"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), L = findLayer(row.doc, a.layer);
+      return text({ removed: L.id, scene: view(row, await save(env, row, { ...row.doc, layers: row.doc.layers.filter((x) => x !== L) })) });
+    } },
+  { name: "move_layer", description: "Restack a layer: top, bottom, up or down.", inputSchema: obj({ scene: SCENE, layer: { type: "string" }, to: { type: "string", enum: ["top", "bottom", "up", "down"] } }, ["layer", "to"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), ls = [...row.doc.layers], L = findLayer(row.doc, a.layer), i = ls.indexOf(L);
+      ls.splice(i, 1), ls.splice({ top: ls.length, bottom: 0, up: Math.min(ls.length, i + 1), down: Math.max(0, i - 1) }[a.to], 0, L);
+      return text({ scene: view(row, await save(env, row, { ...row.doc, layers: ls })) });
+    } },
+  { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background. retime: true stretches every keyframe to the new duration.",
+    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, retime: { type: "boolean" } }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
+      if (a.background !== undefined) check("fill", a.background), (d.bg = a.background);
+      if (a.loop !== undefined) d.loop = !!a.loop;
+      if (a.duration !== undefined) {
+        const nd = clamp(+a.duration || d.duration, 0.2, 20);
+        if (a.retime) for (const L of d.layers) for (const p in L.keys) for (const k of L.keys[p]) k.t = +((k.t * nd) / d.duration).toFixed(3);
+        d.duration = nd;
+      }
+      if (a.name) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ name: String(a.name).slice(0, 80) }) });
+      return text({ scene: view({ ...row, name: a.name || row.name }, JSON.stringify(clean(d)) === JSON.stringify(row.doc) ? d : await save(env, row, d)) });
+    } },
+  { name: "critique", description: "Score the animation you just watched with render_frames (1-10 each), from a new angle each round. Returns what to do next. Refused if nothing changed since your last round.",
+    inputSchema: obj({ scene: SCENE, timing: { type: "integer", minimum: 1, maximum: 10 }, easing: { type: "integer", minimum: 1, maximum: 10 }, staging: { type: "integer", minimum: 1, maximum: 10 }, clarity: { type: "integer", minimum: 1, maximum: 10 },
+      angle: { type: "string", description: "this round's lens, e.g. 'weight and gravity', 'the first half second', 'silhouette and readability'" }, notes: { type: "string", description: "what fails and the fixes you'll make" } }, ["timing", "easing", "staging", "clarity", "angle", "notes"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), c = row.crit?.rounds ? row.crit : { rounds: [] };
+      const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc))));
+      const scores = ["timing", "easing", "staging", "clarity"].map((k) => clamp(Math.round(+a[k] || 1), 1, 10)), avg = scores.reduce((x, y) => x + y) / 4, n = c.rounds.length + 1;
+      if (c.rounds.length && c.hash === hash) throw new Error(`Nothing has changed since round ${c.rounds.length}. Make the fixes you named, watch with render_frames, then critique again; or stop and report if you're done.`);
+      if (c.rounds.some((r) => r.angle.toLowerCase() === String(a.angle).toLowerCase())) throw new Error(`You already used the angle "${a.angle}". Look from a different one.`);
+      c.rounds.push({ n, scores, angle: String(a.angle).slice(0, 120), notes: String(a.notes).slice(0, 1000) }), (c.hash = hash);
+      await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: c }) });
+      const next = n >= 6 ? "That's 6 rounds: stop and tell the user what changed and what you'd still try."
+        : avg >= 8 ? (n >= 3 ? "8+ after 3 rounds: stop. Tell the user the scores round by round and what changed." : "8+: polish the one thing that would lift it most, watch it, then critique again from a new angle.")
+        : avg >= 5 ? "5-7: fix everything that scored under 8, one tool call per fix, watch it with render_frames (undo a fix that didn't land), then critique again from a new angle."
+        : "Under 5: call start_over and rebuild the motion with a clearer idea, watch it, then critique again.";
+      return text({ round: n, scores: { timing: scores[0], easing: scores[1], staging: scores[2], clarity: scores[3] }, average: avg, next });
+    } },
+  { name: "undo", description: "Take back your last change to the scene (repeatable).", inputSchema: obj({ scene: SCENE }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), prev = row.history.at(-1);
+      if (!prev) throw new Error("Nothing to undo");
+      await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ doc: clean(prev), history: row.history.slice(0, -1), updated_at: new Date().toISOString() }) });
+      return text({ undone: true, scene: view(row, clean(prev)) });
+    } },
+  { name: "start_over", description: "Remove every keyframe track, leaving each layer still where it is at t=0, to rebuild the motion from scratch.", inputSchema: obj({ scene: SCENE }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
+      for (const L of d.layers) for (const p in L.keys) (L[p] = L.keys[p][0].value), delete L.keys[p];
+      return text({ scene: view(row, await save(env, row, d)) });
+    } },
+  { name: "share_link", description: "A link that opens a copy of the scene in anyone's editor.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+    run: async (a, { env, uid, origin }) => {
+      const { doc } = await load(env, uid, a.scene), z = new Uint8Array(await new Response(new Blob([JSON.stringify(doc)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+      return text(`${origin}/#d=${b64(z).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`);
+    } },
+  { name: "delete_scene", description: "Delete a scene for good.", inputSchema: obj({ scene: { type: "string" } }, ["scene"]), annotations: { destructiveHint: true },
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene);
+      await db(env, `scenes?id=eq.${row.id}&user_id=eq.${uid}`, { method: "DELETE" });
+      return text({ deleted: row.name });
+    } },
+];
+
+// ---- JSON-RPC ----
+const reply = (id, body, status = 200) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json" } });
+export async function onRequestPost({ request, env }) {
+  let msg;
+  try { msg = await request.json(); } catch { return reply(null, { error: { code: -32700, message: "Parse error" } }, 400); }
+  if (msg?.id === undefined || msg.id === null) return new Response(null, { status: 202 }); // a notification
+  if (msg.method === "initialize") return reply(msg.id, { result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "onionskin", version: "1" }, instructions: INSTRUCTIONS } });
+  if (msg.method === "ping") return reply(msg.id, { result: {} });
+  const uid = await userOf(request, env).catch(() => null);
+  if (!uid) return reply(msg.id, { error: { code: -32001, message: "Unauthorized: sign in on onionskin.studio and turn the agent on again" } }, 401);
+  if (msg.method === "tools/list") return reply(msg.id, { result: { tools: TOOLS.map(({ run, ...t }) => t) } });
+  if (msg.method !== "tools/call") return reply(msg.id, { error: { code: -32601, message: "Method not found" } });
+  const tool = TOOLS.find((t) => t.name === msg.params?.name);
+  if (!tool) return reply(msg.id, { error: { code: -32602, message: `Unknown tool ${msg.params?.name}` } });
+  try { return reply(msg.id, { result: { content: await tool.run(msg.params.arguments ?? {}, { env, uid, origin: new URL(request.url).origin }) } }); }
+  catch (e) { return reply(msg.id, { result: { content: text(e.message || "Something went wrong"), isError: true } }); }
+}
+export const onRequestGet = () => new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });

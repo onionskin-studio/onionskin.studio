@@ -39,14 +39,11 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: v
 .kf.anim { color: var(--acc); }
 .kf.on { color: #fff; background: var(--acc); border-radius: 6px; }
 
-.crit .scores { display: grid; gap: 4px; margin: 12px 0; }
-.crit .scores div { display: grid; grid-template-columns: 70px 1fr 24px; gap: 8px; align-items: center; }
-.crit meter { width: 100%; }
-.crit ol { padding-left: 18px; display: grid; gap: 10px; }
-.crit li p { margin: 2px 0 6px; color: var(--mute); }
-.crit li.done { opacity: .6; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#signin input { flex: 1; min-width: 160px; }
+.crit .field { display: grid; gap: 4px; margin-bottom: 8px; color: var(--mute); font-size: 13px; }
+.crit [hidden] { display: none; }
 .crit .row { display: flex; gap: 6px; flex-wrap: wrap; }
-.crit .err { color: #b3261e; }
 
 .timeline { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px 12px; }
 .tlbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 6px; }

@@ -41,11 +41,22 @@
       <h2 id="insp-h">Inspector</h2>
       <form id="inspector" onsubmit="return false"><p class="hint">Select a layer to edit it. ◆ adds a keyframe at the playhead.</p></form>
     </section>
-    <section class="crit" aria-labelledby="crit-h">
-      <h2 id="crit-h">Critique</h2>
-      <p class="hint">The agent watches your animation frame by frame, scores it and proposes fixes. Each fix you apply is one undo step.</p>
-      <button id="critique" class="primary">Run a critique round</button>
-      <div id="critout" aria-live="polite"></div>
+    <section class="crit" aria-labelledby="agent-h">
+      <h2 id="agent-h">Your animation director</h2>
+      <div id="signedout">
+        <p class="hint">Sign in to save your scenes and get an agent that watches your animation frame by frame, scores its timing, easing, staging and clarity, and fixes it with you.</p>
+        <form id="signin" class="row">
+          <label class="sr" for="email">Email</label>
+          <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
+          <button class="primary">Email me a sign-in link</button>
+        </form>
+      </div>
+      <div id="signedin" hidden>
+        <label class="field">Scene <select id="scenes"></select></label>
+        <div class="row"><button id="newscene" type="button">New scene</button><button id="signout" type="button">Sign out</button></div>
+        <p class="hint" id="agentstate"></p>
+        <div class="row"><button id="agenton" type="button" class="primary">Turn on the agent</button><button id="agentoff" type="button" hidden>Turn off the agent</button></div>
+      </div>
     </section>
   </aside>
 </main>
