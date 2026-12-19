@@ -353,11 +353,12 @@ function pause() {
 }
 $("#play").onclick = play;
 addEventListener("keydown", (e) => {
-  if (e.target.closest("input, select, textarea")) return;
+  const el = e.composedPath()[0]; // the real target, even inside the chat bar's shadow DOM
+  if (el.getRootNode?.() !== document || el.isContentEditable || el.closest?.("input, select, textarea")) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
-  else if (e.key === " " && !e.target.closest("button")) e.preventDefault(), play();
+  else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
   else if (e.key === "Delete" || e.key === "Backspace") selKey ? delKey() : cur() && remove(cur());
 });
 
