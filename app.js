@@ -1,5 +1,5 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
-import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=3";
+import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
@@ -393,16 +393,19 @@ $("#share").onclick = async () => {
   try { await navigator.clipboard.writeText(url), toast(url.length > 60000 ? "Link copied (it's long: images make links big)" : "Share link copied"); }
   catch { prompt("Copy this link", url); }
 };
+const shareHash = location.hash.startsWith("#d=") ? location.hash : sessionStorage.getItem("remix") ?? ""; // a share link, or one being remixed after signing up
+sessionStorage.removeItem("remix");
 async function fromLink() {
-  const m = /#d=([\w-]+)/.exec(location.hash);
-  if (!m) return;
+  const m = /#d=([\w-]+)/.exec(shareHash);
+  if (!m) return false;
   try {
     const bin = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const d = clean(JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()));
     if (!d) throw 0;
     snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild(), toast("Opened a shared animation");
-  } catch { toast("That share link is broken"); }
-  history.replaceState(null, "", location.pathname);
+    return true;
+  } catch { toast("That share link is broken"); return false; }
+  finally { if (location.hash) history.replaceState(null, "", location.pathname); }
 }
 
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
@@ -437,27 +440,19 @@ async function listScenes() {
   return data ?? [];
 }
 async function signedIn(session) {
-  const u = session?.user ?? null;
-  if (u?.id === user?.id) return;
-  (user = u), ($("#signedout").hidden = !!user), ($("#signedin").hidden = !user);
-  if (channel) sb.removeChannel(channel), (channel = null);
-  if (!user) return void ((sceneId = null), window.anymcp?.refresh?.());
+  const u = session?.user;
+  if (!u) return shareHash ? document.body.classList.add("viewer") : location.replace("/login?next=" + encodeURIComponent(location.pathname)); // the studio is for members; share links play for anyone
+  if (u.id === user?.id) return;
+  (user = u), ($("#signedin").hidden = false);
+  const shared = await linked;
   let list = await listScenes();
-  if (!list.length) await sb.from("scenes").insert({ name: "My first scene", doc }), (list = await listScenes()); // what they made signed out becomes their first scene
+  if (!list.length || shared) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   await pull(list[0].id), listScenes();
   channel = sb.channel("scenes").on("postgres_changes", { event: "UPDATE", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, (p) => p.new.id === sceneId && pull()).subscribe();
   loadBar();
 }
-sb.auth.onAuthStateChange((_e, s) => setTimeout(() => signedIn(s)));
-$("#signin").onsubmit = (e) => (e.preventDefault(), busy(e.submitter, "Sending…", async () => {
-  const { error } = await sb.auth.signInWithOtp({ email: $("#email").value.trim(), options: { emailRedirectTo: location.origin + location.pathname } });
-  if (error) throw error;
-  toast("Check your email for the sign-in link");
-}));
-$("#google").onclick = (e) => busy(e.currentTarget, "Opening Google…", async () => {
-  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
-  if (error) throw error;
-});
+sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
+$("#remix").onclick = () => sessionStorage.setItem("remix", shareHash);
 $("#signout").onclick = () => sb.auth.signOut();
 $("#scenes").onchange = (e) => pull(e.target.value, true);
 $("#newscene").onclick = async () => {
@@ -492,4 +487,4 @@ $("#agenton").onclick = turnOn;
 $("#agentoff").onclick = async () => { if (confirm("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.")) await window.anymcp?.disable?.(), await sb.rpc("token_revoke", { name: "anymcp" }); };
 
 rebuild();
-fromLink();
+const linked = fromLink();

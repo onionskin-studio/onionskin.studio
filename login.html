@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · onionskin.studio</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/site.css?v=1">
+</head>
+<body>
+<main class="auth">
+  <div class="card">
+    <a class="brand" href="/">onionskin<span>.studio</span></a>
+    <h1>Sign in or sign up</h1>
+    <p>New here? Use either option and your account is created for you.</p>
+    <button id="google" class="btn primary" type="button">
+      <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg>
+      Continue with Google
+    </button>
+    <div class="or">or</div>
+    <form id="email-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
+      <button class="btn" id="send">Email me a sign-in link</button>
+    </form>
+    <p class="sent" id="sent" role="status" hidden></p>
+    <a class="back" href="/">← Back to onionskin.studio</a>
+  </div>
+</main>
+<script type="module">
+import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
+const n = new URLSearchParams(location.search).get("next") ?? "";
+const next = /^\/(?![/\\])/.test(n) ? n : "/app"; // only our own pages
+const back = location.origin + next;
+if ((await sb.auth.getSession()).data.session) location.replace(next);
+const $ = (s) => document.querySelector(s), sent = $("#sent");
+const say = (msg) => ((sent.textContent = msg), (sent.hidden = false));
+$("#google").onclick = async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: back } });
+  if (error) (btn.disabled = false), say(error.message);
+};
+$("#email-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $("#send"), email = $("#email").value.trim();
+  (btn.disabled = true), (btn.textContent = "Sending…");
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: back } });
+  (btn.disabled = false), (btn.textContent = "Email me a sign-in link");
+  say(error ? error.message : `Check ${email} for your sign-in link. Open it in this browser.`);
+};
+</script>
+<script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
+</body>
+</html>

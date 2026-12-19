@@ -3,83 +3,83 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>onionskin.studio</title>
-<meta name="description" content="A small animation studio with an agent that critiques your motion: timing, easing, staging and clarity.">
-<link rel="stylesheet" href="/style.css?v=3">
+<title>Onionskin: animate it, then have it critiqued</title>
+<meta name="description" content="A small animation studio with an AI animation director that watches your motion frame by frame and critiques its timing, easing, staging and clarity.">
+<meta property="og:title" content="Onionskin: animate it, then have it critiqued">
+<meta property="og:description" content="Keyframes, easings and onion skin, plus an animation director that watches every frame and fixes the motion with you.">
+<meta property="og:url" content="https://onionskin.studio/">
+<link rel="stylesheet" href="/site.css?v=1">
+<script>
+if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
+if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) document.documentElement.classList.add("member");
+</script>
 </head>
 <body>
-<header class="top">
-  <h1 class="brand">onionskin<span>.studio</span></h1>
-  <div class="group" role="toolbar" aria-label="Add a layer">
-    <button data-add="rect">▭ Rectangle</button>
-    <button data-add="ellipse">◯ Ellipse</button>
-    <button data-add="text">T Text</button>
-    <label class="btn">▣ Image<input type="file" id="imgfile" accept="image/*" hidden></label>
-  </div>
-  <div class="group" role="toolbar" aria-label="File">
-    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
-    <button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
-    <button id="share">Copy share link</button>
-    <button id="gif">Export GIF</button>
-    <button id="video">Export video</button>
-    <button id="new">New</button>
-  </div>
+<header class="wrap nav">
+  <a class="brand" href="/">onionskin<span>.studio</span></a>
+  <a class="btn guest" href="/login">Sign in</a>
+  <a class="btn primary guest" href="/login?next=%2Fapp">Get started</a>
+  <a class="btn primary member-only" href="/app">Open the studio</a>
 </header>
 
-<main class="app">
-  <aside class="panel layers" aria-labelledby="layers-h">
-    <h2 id="layers-h">Layers</h2>
-    <ul id="layers"></ul>
-  </aside>
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Animate it.<br>Then have it <em>critiqued</em>.</h1>
+      <p class="lede">Onionskin is a small animation studio with an animation director built in. It watches your motion frame by frame, tells you what's off with the timing, easing, staging and clarity, and fixes it with you.</p>
+      <div class="ctas">
+        <a class="btn primary guest" href="/login?next=%2Fapp">Start animating</a>
+        <a class="btn primary member-only" href="/app">Open the studio</a>
+        <a class="btn" href="#how">How it works</a>
+      </div>
+    </div>
+    <figure class="demo" role="img" aria-label="A ball bouncing across the canvas with faint onion-skin copies tracing its arc, and a critique note: the rise is good, but it hangs too long at the top.">
+      <div class="stage">
+      <div class="floor"></div>
+      <i class="ghost" style="left:8%;top:72%"></i><i class="ghost" style="left:17.5%;top:45.8%"></i><i class="ghost" style="left:27%;top:27%"></i><i class="ghost" style="left:36.5%;top:15.8%"></i><i class="ghost" style="left:46%;top:12%"></i><i class="ghost" style="left:55.5%;top:15.8%"></i><i class="ghost" style="left:65%;top:27%"></i><i class="ghost" style="left:74.5%;top:45.8%"></i><i class="ghost" style="left:84%;top:72%"></i>
+      <div class="mover"><i class="ball"></i></div>
+      </div>
+      <p class="note"><small>Your director, frame 14 of 58</small><b>Timing 7/10.</b> The rise reads well, but the ball hangs at the top for six frames. Try an ease-in on the fall so it gains weight.</p>
+    </figure>
+  </div>
 
-  <section class="stagewrap" aria-label="Canvas">
-    <canvas id="stage" width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; use the corner handle to scale and the top handle to rotate."></canvas>
+  <section class="band" aria-labelledby="what-h">
+    <div class="wrap">
+      <h2 id="what-h">A studio small enough to finish things in</h2>
+      <p>Everything you need for short motion pieces, and nothing you have to learn for a week.</p>
+      <ul class="cards">
+        <li><h3>Keyframes and easings</h3><p>Shapes, text and images on a timeline. Key position, rotation, scale, opacity and color, then pick how each move eases in.</p></li>
+        <li><h3>A real onion skin</h3><p>See the frames before and after the playhead, so spacing, arcs and holds are visible while you work.</p></li>
+        <li><h3>Export and share</h3><p>Download a GIF or video, or copy a link that plays your animation for anyone, no account needed.</p></li>
+      </ul>
+    </div>
   </section>
 
-  <aside class="panel side">
-    <section aria-labelledby="insp-h">
-      <h2 id="insp-h">Inspector</h2>
-      <form id="inspector" onsubmit="return false"><p class="hint">Select a layer to edit it. ◆ adds a keyframe at the playhead.</p></form>
-    </section>
-    <section class="crit" aria-labelledby="agent-h">
-      <h2 id="agent-h">Your animation director</h2>
-      <div id="signedout">
-        <p class="hint">Sign in to save your scenes and get an agent that watches your animation frame by frame, scores its timing, easing, staging and clarity, and fixes it with you.</p>
-        <button id="google" type="button" class="primary">Continue with Google</button>
-        <p class="hint">or</p>
-        <form id="signin" class="row">
-          <label class="sr" for="email">Email</label>
-          <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
-          <button>Email me a sign-in link</button>
-        </form>
+  <section class="band" id="how" aria-labelledby="how-h">
+    <div class="wrap">
+      <h2 id="how-h">How the critique works</h2>
+      <p>The director is an AI agent that can open your scene, render any frame and edit the keyframes, the same way you do.</p>
+      <ul class="cards">
+        <li><span class="n">1</span><h3>Sign in</h3><p>With Google or an email link. Your scenes save as you go and stay in sync across devices.</p></li>
+        <li><span class="n">2</span><h3>Turn on the agent</h3><p>It runs on your own Claude account. Setup takes a couple of minutes, once.</p></li>
+        <li><span class="n">3</span><h3>Ask for a critique</h3><p>It scores timing, easing, staging and clarity, explains why, and can make the fixes. Undo takes any of them back.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band closer" aria-labelledby="go-h">
+    <div class="wrap">
+      <h2 id="go-h">Make something move today.</h2>
+      <p style="margin-inline:auto">Your first scene starts with an example you can pull apart.</p>
+      <div class="ctas">
+        <a class="btn primary guest" href="/login?next=%2Fapp">Get started</a>
+        <a class="btn primary member-only" href="/app">Open the studio</a>
       </div>
-      <div id="signedin" hidden>
-        <label class="field">Scene <select id="scenes"></select></label>
-        <div class="row"><button id="newscene" type="button">New scene</button><button id="signout" type="button">Sign out</button></div>
-        <p class="hint" id="agentstate"></p>
-        <div class="row"><button id="agenton" type="button" class="primary">Turn on the agent</button><button id="agentoff" type="button" hidden>Turn off the agent</button></div>
-      </div>
-    </section>
-  </aside>
+    </div>
+  </section>
 </main>
 
-<footer class="timeline" aria-label="Timeline">
-  <div class="tlbar">
-    <button id="play" aria-label="Play">▶</button>
-    <output id="time">0.00s</output>
-    <label>Duration <input id="duration" type="number" min="0.2" max="20" step="0.1">s</label>
-    <label><input id="loop" type="checkbox"> Loop</label>
-    <label><input id="onion" type="checkbox" checked> Onion skin</label>
-    <span id="keybar" hidden>
-      <label>Ease into key <select id="ease"></select></label>
-      <button id="delkey">Delete key</button>
-    </span>
-  </div>
-  <div id="tracks"></div>
-</footer>
-
-<div id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=3" type="module"></script>
+<footer><div class="wrap">© 2026 onionskin.studio</div></footer>
 <script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
 </body>
 </html>
