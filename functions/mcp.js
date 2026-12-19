@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
@@ -71,14 +71,27 @@ const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
 const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number", description: "degrees" },
   scale: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
-  text: { type: "string", description: "text layers" }, size: { type: "number", description: "text layers: font size px" }, hidden: { type: "boolean" } } };
+  text: { type: "string", description: "text layers" }, size: { type: "number", description: "text layers: font size px" }, hidden: { type: "boolean" },
+  d: { type: "string", description: "path layers: SVG path data in the layer's own coordinates, (0,0) = its x/y" }, radius: { type: "number", minimum: 0, description: "rect corner radius" },
+  fillType: { type: "string", enum: FILL_TYPES, description: "solid; linear or radial gradient from fill to fill2; none = outline only" }, fill2: COLOR,
+  angle: { type: "number", description: "linear gradient direction, degrees (90 = fill at top, fill2 at bottom)" },
+  gx: { type: "number", minimum: -0.5, maximum: 0.5, description: "radial gradient highlight offset across the box (-0.5..0.5)" }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
+  blur: { type: "number", minimum: 0, maximum: 50, description: "soft edge, px" }, parent: { type: "string", description: "layer id this one is attached to (\"\" for none): x/y/rotation/scale become relative to the parent's centre, and it moves with it" } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
-  if (p === "fill" || p === "stroke" ? !HEX.test(v) : p === "text" || p === "name" ? typeof v !== "string" : p === "hidden" ? typeof v !== "boolean" : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+  if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
+    : p === "text" || p === "name" || p === "parent" ? typeof v !== "string" : p === "hidden" ? typeof v !== "boolean" : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+};
+const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
+  if (!L.parent) return;
+  for (let p = L.parent, n = 0; p; p = d.layers.find((x) => x.id === p)?.parent, n++) {
+    if (!d.layers.some((x) => x.id === p)) throw new Error(`No layer "${p}" to attach ${L.id} to`);
+    if (p === L.id || n > 20) throw new Error(`Attaching ${L.id} to ${L.parent} would make a loop`);
+  }
 };
 
 const TOOLS = [
@@ -98,13 +111,19 @@ const TOOLS = [
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d }) });
       return text({ created: row.id, name: row.name });
     } },
-  { name: "add_layer", description: "Add a rect, ellipse or text layer on top. x/y is its centre on the 640×400 canvas.", inputSchema: obj({ scene: SCENE, type: { type: "string", enum: ["rect", "ellipse", "text"] }, props: LAYER_PROPS }, ["type"]),
+  { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the 640×400 canvas, or relative to the parent's centre).",
+    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
     run: async (a, { env, uid }) => {
-      const row = await load(env, uid, a.scene), p = a.props ?? {};
-      for (const k in p) check(k, p[k]);
-      const L = layer(a.type, { name: a.type, ...(a.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p });
-      const d = await save(env, row, { ...row.doc, layers: [...row.doc.layers, L] });
-      return text({ added: d.layers.at(-1).id, scene: view(row, d) });
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
+      for (const it of a.layers) {
+        const p = it.props ?? {};
+        for (const k in p) check(k, p[k]);
+        if (it.id && d.layers.some((x) => x.id === it.id)) throw new Error(`There's already a layer "${it.id}"`);
+        const L = layer(it.type, { name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
+        d.layers.push(L), parentOk(d, L);
+      }
+      const out = await save(env, row, d);
+      return text({ added: out.layers.slice(-a.layers.length).map((L) => L.id), scene: view(row, out) });
     } },
   { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" } }, ["layer", "props"]),
@@ -113,6 +132,7 @@ const TOOLS = [
       if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
       for (const [p, v] of Object.entries(a.props ?? {})) {
         check(p, v);
+        if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
         if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
           if (a.at === undefined) throw new Error(`${p} is animated: pass at, or use set_keyframes`);
           const t = clamp(a.at, 0, d.duration), ks = (L.keys[p] ??= []), k = ks.find((k) => Math.abs(k.t - t) < 1e-3);

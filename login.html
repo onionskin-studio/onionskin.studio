@@ -28,7 +28,7 @@
   </div>
 </main>
 <script type="module">
-import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
+import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 const n = new URLSearchParams(location.search).get("next") ?? "";

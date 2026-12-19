@@ -1,5 +1,5 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
-import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
@@ -9,30 +9,41 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 // ---- drawing ----
 const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
+const lbox = (L, t) => box(L, t, ...dims(L)); // [x0, y0, x1, y1] in the layer's own coordinates
+function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's own coordinates
+  if (L.type === "path") return new Path2D(at(L, "d", t));
+  const p = new Path2D();
+  L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, Math.min(L.radius, Math.abs(L.w) / 2, Math.abs(L.h) / 2));
+  return p;
+}
 function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, doc.h);
   for (const L of doc.layers) {
     if (L.hidden) continue;
     g.save();
-    g.translate(at(L, "x", t), at(L, "y", t)), g.rotate((at(L, "rotation", t) * Math.PI) / 180);
-    const sc = at(L, "scale", t);
-    g.scale(sc, sc);
+    const m = matrix(doc, L, t);
+    g.transform(...m);
     g.globalAlpha = clamp(at(L, "opacity", t), 0, 1) * (ghost ?? 1);
-    (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = "round");
+    if (L.blur > 0) g.filter = `blur(${L.blur * s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`; // filters work in device pixels
+    (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
       (g.font = `700 ${L.size}px system-ui, sans-serif`), (g.textAlign = "center"), (g.textBaseline = "middle");
       textBox.set(L, [Math.ceil(g.measureText(L.text).width) || 10, Math.round(L.size * 1.2)]); // measured, never saved
-      g.fillText(L.text, 0, 0);
+      if (L.fillType !== "none") g.fillText(L.text, 0, 0);
       if (L.strokeWidth > 0) g.strokeText(L.text, 0, 0);
     } else if (L.type === "image") {
       const i = L.src && img(L.src);
       if (i?.complete && i.naturalWidth) g.drawImage(i, -L.w / 2, -L.h / 2, L.w, L.h);
     } else {
-      g.beginPath();
-      L.type === "ellipse" ? g.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : g.rect(-L.w / 2, -L.h / 2, L.w, L.h);
-      g.fill();
-      if (L.strokeWidth > 0) g.stroke();
+      const p = shape(L, t);
+      if (L.fillType === "linear" || L.fillType === "radial") { // the gradient in the box's 0-1 units, as SVG's objectBoundingBox does
+        const [x0, y0, x1, y1] = lbox(L, t), w = x1 - x0 || 1, h = y1 - y0 || 1, G = grad(L), u = new Path2D();
+        const gr = L.fillType === "linear" ? g.createLinearGradient(G.x1, G.y1, G.x2, G.y2) : g.createRadialGradient(G.cx, G.cy, 0, G.cx, G.cy, G.r);
+        gr.addColorStop(0, at(L, "fill", t)), gr.addColorStop(1, L.fill2), u.addPath(p, new DOMMatrix([1 / w, 0, 0, 1 / h, -x0 / w, -y0 / h]));
+        g.save(), g.translate(x0, y0), g.scale(w, h), (g.fillStyle = gr), g.fill(u), g.restore();
+      } else if (L.fillType !== "none") g.fill(p);
+      if (L.strokeWidth > 0) g.stroke(p);
     }
     g.restore();
   }
@@ -40,10 +51,12 @@ function draw(g, t, s = 1, ghost) {
 const cv = $("#stage"), g = cv.getContext("2d"), DPR = Math.min(2, devicePixelRatio || 1);
 (cv.width = 640 * DPR), (cv.height = 400 * DPR);
 const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.duration : clamp(t, 0, doc.duration));
-function handles(L) {
-  const x = at(L, "x", T), y = at(L, "y", T), a = (at(L, "rotation", T) * Math.PI) / 180, sc = at(L, "scale", T), [w, h] = dims(L), hw = (w * sc) / 2, hh = (h * sc) / 2;
-  const p = (u, v) => [x + u * Math.cos(a) - v * Math.sin(a), y + u * Math.sin(a) + v * Math.cos(a)];
-  return { x, y, a, hw, hh, scale: p(hw, hh), rotate: p(0, -hh - 28) };
+const apply = (m, u, v) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
+const invert = (m) => { const det = m[0] * m[3] - m[1] * m[2] || 1e-9; return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]; };
+function handles(L) { // the selection box's corners and handles, on the canvas
+  const m = matrix(doc, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
+  const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
+  return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28, top[1] + ((top[1] - mid[1]) / up) * 28] };
 }
 function paint() {
   draw(g, T, DPR);
@@ -51,12 +64,11 @@ function paint() {
   const L = cur();
   if (!L || playing || L.hidden) return;
   const h = handles(L);
-  g.save(), g.translate(h.x, h.y), g.rotate(h.a);
-  (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5), g.setLineDash([5, 4]), g.strokeRect(-h.hw, -h.hh, h.hw * 2, h.hh * 2), g.setLineDash([]);
-  g.beginPath(), g.moveTo(0, -h.hh), g.lineTo(0, -h.hh - 28), g.stroke();
+  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
+  (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5), g.setLineDash([5, 4]), g.beginPath(), h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]);
+  g.beginPath(), g.moveTo(...h.top), g.lineTo(...h.rotate), g.stroke();
   g.fillStyle = "#fff";
-  for (const [u, v] of [[h.hw, h.hh], [0, -h.hh - 28]]) g.beginPath(), g.arc(u, v, 6, 0, 2 * Math.PI), g.fill(), g.stroke();
-  g.restore();
+  for (const [u, v] of [h.scale, h.rotate]) g.beginPath(), g.arc(u, v, 6, 0, 2 * Math.PI), g.fill(), g.stroke();
 }
 
 // ---- editing: undo, keyframes ----
@@ -122,13 +134,13 @@ $("#new").onclick = () => { if (confirm("Start over with the demo? You can undo 
 
 // ---- the canvas: select, move, scale, rotate ----
 const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
+const hc = document.createElement("canvas").getContext("2d");
 function hit(px, py) {
   for (const L of [...doc.layers].reverse()) {
     if (L.hidden) continue;
-    const dx = px - at(L, "x", T), dy = py - at(L, "y", T), a = (-at(L, "rotation", T) * Math.PI) / 180, sc = at(L, "scale", T) || 1e-6;
-    const u = (dx * Math.cos(a) - dy * Math.sin(a)) / sc, v = (dx * Math.sin(a) + dy * Math.cos(a)) / sc;
-    const [w, h] = dims(L);
-    if (L.type === "ellipse" ? (u / (w / 2)) ** 2 + (v / (h / 2)) ** 2 <= 1 : Math.abs(u) <= Math.max(w / 2, 4) && Math.abs(v) <= Math.max(h / 2, 4)) return L;
+    const [u, v] = apply(invert(matrix(doc, L, T)), px, py), [x0, y0, x1, y1] = lbox(L, T);
+    if (L.type === "path" || L.type === "ellipse") { hc.lineWidth = Math.max(L.strokeWidth, 10); const p = shape(L, T); if ((L.fillType !== "none" && hc.isPointInPath(p, u, v)) || hc.isPointInStroke(p, u, v)) return L; }
+    else if (u >= Math.min(x0, -4) && u <= Math.max(x1, 4) && v >= Math.min(y0, -4) && v <= Math.max(y1, 4)) return L;
   }
 }
 let drag = null;
@@ -139,17 +151,17 @@ cv.onpointerdown = (e) => {
   if (S && !S.hidden) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
   if (!drag) { const L = hit(px, py); select(L?.id ?? null); if (L) drag = { k: "move", L }; }
   if (!drag) return;
-  const L = drag.L, X = at(L, "x", T), Y = at(L, "y", T);
-  Object.assign(drag, { px, py, X, Y, S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - X, py - Y) || 1, a0: Math.atan2(py - Y, px - X), moved: false });
+  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = [m[4], m[5]], P = doc.layers.find((p) => p.id === L.parent);
+  Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: P ? invert(matrix(doc, P, T)) : [1, 0, 0, 1, 0, 0], S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
   cv.setPointerCapture(e.pointerId);
 };
 cv.onpointermove = (e) => {
   if (!drag) return;
   const [px, py] = pt(e), d = drag, L = d.L;
   if (!d.moved) snap(), (d.moved = true);
-  if (d.k === "move") put(L, "x", Math.round(d.X + px - d.px)), put(L, "y", Math.round(d.Y + py - d.py));
-  if (d.k === "scale") put(L, "scale", +((d.S * Math.hypot(px - d.X, py - d.Y)) / d.d0).toFixed(3));
-  if (d.k === "rotate") { const r = d.R + ((Math.atan2(py - d.Y, px - d.X) - d.a0) * 180) / Math.PI; put(L, "rotation", e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r)); }
+  if (d.k === "move") { const [dx, dy] = [px - d.px, py - d.py], i = d.inv; put(L, "x", Math.round(d.X + i[0] * dx + i[2] * dy)), put(L, "y", Math.round(d.Y + i[1] * dx + i[3] * dy)); } // in the parent's coordinates
+  if (d.k === "scale") put(L, "scale", +((d.S * Math.hypot(px - d.CX, py - d.CY)) / d.d0).toFixed(3));
+  if (d.k === "rotate") { const r = d.R + ((Math.atan2(py - d.CY, px - d.CX) - d.a0) * 180) / Math.PI; put(L, "rotation", e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r)); }
   changed();
 };
 cv.onpointerup = cv.onpointercancel = () => (drag = null);
@@ -172,23 +184,37 @@ function drawLayers() {
 function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1); if (sel === L.id) sel = null; selKey = null, rebuild(); }
 
 // ---- inspector ----
-const FIELDS = [["name", "Name", "text"], ["text", "Text", "text", "text"], ["size", "Font size", "number", "text"], ["x", "X", "number"], ["y", "Y", "number"],
-  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["rotation", "Rotation °", "number"], ["scale", "Scale", "number"], ["opacity", "Opacity", "number"],
-  ["fill", "Fill", "color", "nonimage"], ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"]];
+const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path"].includes(L.type), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+  nonimage: (L) => L.type !== "image", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "text", "text"], ["size", "Font size", "number", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
+  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["rotation", "Rotation °", "number"], ["scale", "Scale", "number"], ["opacity", "Opacity", "number"],
+  ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number"]];
+const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
+function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
+  const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), w[4], w[5]);
+  const ang = (m) => (Math.atan2(m[1], m[0]) * 180) / Math.PI, sc = (m) => Math.hypot(m[0], m[1]);
+  (L.parent = pid), put(L, "x", Math.round(x)), put(L, "y", Math.round(y)), put(L, "rotation", Math.round(ang(w) - ang(pm))), put(L, "scale", +(sc(w) / sc(pm)).toFixed(3));
+}
 let rows = [];
 function buildInspector() {
   const f = $("#inspector"), L = cur();
   rows = [];
   if (!L) return void (f.innerHTML = '<p class="hint">Select a layer to edit it. ◆ adds a keyframe at the playhead.</p>');
-  f.replaceChildren(...FIELDS.filter(([, , , only]) => !only || (only === "text" ? L.type === "text" : only === "box" ? L.type !== "text" : L.type !== "image")).map(([p, label, type]) => {
-    const row = document.createElement("label"), span = document.createElement("span"), input = document.createElement("input");
-    (span.textContent = label), (input.type = type);
+  f.replaceChildren(...FIELDS.filter(([, , , only]) => !only || ONLY[only](L)).map(([p, label, type]) => {
+    const row = document.createElement("label"), span = document.createElement("span"), input = document.createElement(type === "select" ? "select" : "input");
+    span.textContent = label;
+    if (type === "select") input.append(...(p === "parent" ? [new Option("Nothing", ""), ...doc.layers.filter((x) => !isUnder(x, L.id)).map((x) => new Option(x.name, x.id))] : FILL_TYPES.map((t) => new Option(t, t))));
+    else input.type = type;
     if (type === "number") input.step = p === "opacity" || p === "scale" ? 0.05 : 1;
     if (p === "opacity") (input.min = 0), (input.max = 1);
     input.oninput = () => {
       let v = input.value;
       if (type === "number") { v = +v; if (!Number.isFinite(v) || input.value === "") return; }
       if (p === "opacity") v = clamp(v, 0, 1);
+      if (p === "d" && !PATH.test(v)) return input.setCustomValidity("SVG path data, e.g. M 0 0 C 20 -40 60 -40 80 0 Z"), input.reportValidity();
+      if (p === "d") input.setCustomValidity("");
+      if (type === "select") return snap(), p === "parent" ? reparent(L, v) : (L[p] = v), rebuild(); // the fields that apply change
       snap(L.id + p), put(L, p, v), changed();
     };
     row.append(span, input);

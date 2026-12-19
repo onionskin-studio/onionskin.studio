@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Studio · onionskin.studio</title>
 <meta name="description" content="A small animation studio with an agent that critiques your motion: timing, easing, staging and clarity.">
-<link rel="stylesheet" href="/style.css?v=4">
+<link rel="stylesheet" href="/style.css?v=5">
 <script>/* signed out and not opening a share link: straight to sign-in (app.js re-checks with the server) */
 if (!location.hash.startsWith("#d=") && !/[?&]code=/.test(location.search) && !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) location.replace("/login?next=" + encodeURIComponent(location.pathname));</script>
 </head>
@@ -16,6 +16,7 @@ if (!location.hash.startsWith("#d=") && !/[?&]code=/.test(location.search) && !O
   <div class="group" role="toolbar" aria-label="Add a layer">
     <button data-add="rect">▭ Rectangle</button>
     <button data-add="ellipse">◯ Ellipse</button>
+    <button data-add="path">〰 Path</button>
     <button data-add="text">T Text</button>
     <label class="btn">▣ Image<input type="file" id="imgfile" accept="image/*" hidden></label>
   </div>
@@ -72,7 +73,7 @@ if (!location.hash.startsWith("#d=") && !/[?&]code=/.test(location.search) && !O
 </footer>
 
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=5" type="module"></script>
+<script src="/app.js?v=6" type="module"></script>
 <script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
 </main>
 <script type="module">
 // The bar's "Connect Telegram": a one-time code (10 minutes) that our bot trades for this user (functions/api/telegram.js).
-import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
+import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (id) => document.getElementById(id);
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
