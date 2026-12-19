@@ -11,5 +11,11 @@ export const onRequestGet = ({ request }) => Response.json({
   aud: "authenticated",
   confirm: ["delete_scene"],
   model: "opus",
+  browser: true, // users can give their agent a headless browser
+  tools: { allow: [ // more MCP connections users can add in the bar (Google ones with their own client; custom = any MCP URL)
+    { name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", preinstalled: true, ownClient: true, scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify" },
+    { name: "Google Calendar", url: "https://calendarmcp.googleapis.com/mcp/v1", preinstalled: true, ownClient: true, scope: "https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events" },
+    { custom: true },
+  ] },
   instructions: INSTRUCTIONS,
 }, { headers: { "access-control-allow-origin": "*", "cache-control": "max-age=300" } });
