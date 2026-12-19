@@ -1,5 +1,5 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
-import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=2";
+import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=3";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
@@ -454,6 +454,10 @@ $("#signin").onsubmit = (e) => (e.preventDefault(), busy(e.submitter, "Sendingâ€
   if (error) throw error;
   toast("Check your email for the sign-in link");
 }));
+$("#google").onclick = (e) => busy(e.currentTarget, "Opening Googleâ€¦", async () => {
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
+  if (error) throw error;
+});
 $("#signout").onclick = () => sb.auth.signOut();
 $("#scenes").onchange = (e) => pull(e.target.value, true);
 $("#newscene").onclick = async () => {
