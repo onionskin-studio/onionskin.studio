@@ -4,18 +4,69 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>onionskin.studio</title>
-<style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 18px/1.5 system-ui, sans-serif; background: #faf9f7; color: #1a1a1a; }
-  main { max-width: 34rem; padding: 2rem; }
-  h1 { font-size: 2.2rem; line-height: 1.15; margin: 0 0 1rem; }
-  p { color: #555; }
-</style>
+<meta name="description" content="A small animation studio with an agent that critiques your motion: timing, easing, staging and clarity.">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main>
-  <h1>onionskin.studio</h1>
-  <p>This is your new site. Tap the bar in the corner and tell it what to build.</p>
+<header class="top">
+  <h1 class="brand">onionskin<span>.studio</span></h1>
+  <div class="group" role="toolbar" aria-label="Add a layer">
+    <button data-add="rect">▭ Rectangle</button>
+    <button data-add="ellipse">◯ Ellipse</button>
+    <button data-add="text">T Text</button>
+    <label class="btn">▣ Image<input type="file" id="imgfile" accept="image/*" hidden></label>
+  </div>
+  <div class="group" role="toolbar" aria-label="File">
+    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+    <button id="share">Copy share link</button>
+    <button id="gif">Export GIF</button>
+    <button id="video">Export video</button>
+    <button id="new">New</button>
+  </div>
+</header>
+
+<main class="app">
+  <aside class="panel layers" aria-labelledby="layers-h">
+    <h2 id="layers-h">Layers</h2>
+    <ul id="layers"></ul>
+  </aside>
+
+  <section class="stagewrap" aria-label="Canvas">
+    <canvas id="stage" width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; use the corner handle to scale and the top handle to rotate."></canvas>
+  </section>
+
+  <aside class="panel side">
+    <section aria-labelledby="insp-h">
+      <h2 id="insp-h">Inspector</h2>
+      <form id="inspector" onsubmit="return false"><p class="hint">Select a layer to edit it. ◆ adds a keyframe at the playhead.</p></form>
+    </section>
+    <section class="crit" aria-labelledby="crit-h">
+      <h2 id="crit-h">Critique</h2>
+      <p class="hint">The agent watches your animation frame by frame, scores it and proposes fixes. Each fix you apply is one undo step.</p>
+      <button id="critique" class="primary">Run a critique round</button>
+      <div id="critout" aria-live="polite"></div>
+    </section>
+  </aside>
 </main>
+
+<footer class="timeline" aria-label="Timeline">
+  <div class="tlbar">
+    <button id="play" aria-label="Play">▶</button>
+    <output id="time">0.00s</output>
+    <label>Duration <input id="duration" type="number" min="0.2" max="20" step="0.1">s</label>
+    <label><input id="loop" type="checkbox"> Loop</label>
+    <label><input id="onion" type="checkbox" checked> Onion skin</label>
+    <span id="keybar" hidden>
+      <label>Ease into key <select id="ease"></select></label>
+      <button id="delkey">Delete key</button>
+    </span>
+  </div>
+  <div id="tracks"></div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" type="module"></script>
 <script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
 </body>
 </html>
