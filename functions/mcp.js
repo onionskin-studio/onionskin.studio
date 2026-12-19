@@ -187,8 +187,7 @@ const TOOLS = [
       if (c.rounds.some((r) => r.angle.toLowerCase() === String(a.angle).toLowerCase())) throw new Error(`You already used the angle "${a.angle}". Look from a different one.`);
       c.rounds.push({ n, scores, angle: String(a.angle).slice(0, 120), notes: String(a.notes).slice(0, 1000) }), (c.hash = hash);
       await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: c }) });
-      const next = n >= 6 ? "That's 6 rounds: stop and tell the user what changed and what you'd still try."
-        : avg >= 8 ? (n >= 3 ? "8+ after 3 rounds: stop. Tell the user the scores round by round and what changed." : "8+: polish the one thing that would lift it most, watch it, then critique again from a new angle.")
+      const next = avg >= 8 ? (n >= 3 ? "8+ after 3 rounds: stop. Tell the user the scores round by round and what changed." : "8+: polish the one thing that would lift it most, watch it, then critique again from a new angle.")
         : avg >= 5 ? "5-7: fix everything that scored under 8, one tool call per fix, watch it with render_frames (undo a fix that didn't land), then critique again from a new angle."
         : "Under 5: call start_over and rebuild the motion with a clearer idea, watch it, then critique again.";
       return text({ round: n, scores: { timing: scores[0], easing: scores[1], staging: scores[2], clarity: scores[3] }, average: avg, next });
