@@ -448,7 +448,7 @@ async function signedIn(session) {
   let list = await listScenes();
   if (!list.length || shared) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   await pull(list[0].id), listScenes();
-  channel = sb.channel("scenes").on("postgres_changes", { event: "UPDATE", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, (p) => p.new.id === sceneId && pull()).subscribe();
+  channel = sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe();
   loadBar();
 }
 sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
@@ -475,7 +475,12 @@ async function turnOn() { // a fresh token for the agent's calls to /mcp (making
   window.anymcp?.enable?.(data);
 }
 addEventListener("anymcp:enable-request", turnOn);
-addEventListener("anymcp:changed", () => pull());
+async function sync(p) { // the agent (or another tab) changed your scenes: a new one opens, edits to this one come in
+  const list = await listScenes(), id = p?.eventType === "INSERT" ? p.new.id : p && list.some((r) => r.id === sceneId) ? sceneId : list[0]?.id; // after an agent turn: the scene it worked on is the most recent
+  if (id && id !== sceneId) toast(`Opened “${list.find((r) => r.id === id)?.name ?? "scene"}”`);
+  if (id) await pull(id), ($("#scenes").value = sceneId);
+}
+addEventListener("anymcp:changed", () => sync());
 addEventListener("anymcp:status", (e) => {
   const on = !!e.detail?.on;
   ($("#agenton").hidden = on), ($("#agentoff").hidden = !on);
