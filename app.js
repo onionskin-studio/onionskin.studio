@@ -1,5 +1,5 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
-import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js";
+import { FPS, PROPS, clamp, easeOf, EASE_LIST, layer, demo, clean, at, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=2";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
