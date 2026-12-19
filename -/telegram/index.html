@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect Telegram · onionskin.studio</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/site.css?v=1">
+</head>
+<body>
+<main class="auth">
+  <div class="card">
+    <a class="brand" href="/">onionskin<span>.studio</span></a>
+    <h1 id="title">Opening Telegram…</h1>
+    <p id="msg">Tap Start in @OnionskinStudioBot, then Create my bot. Your Onionskin agent answers you there.</p>
+    <a class="btn primary" id="open" hidden>Open Telegram</a>
+  </div>
+</main>
+<script type="module">
+// The bar's "Connect Telegram": a one-time code (10 minutes) that our bot trades for this user (functions/api/telegram.js).
+import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=4";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
+const $ = (id) => document.getElementById(id);
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
+const { data: { session } } = await sb.auth.getSession();
+if (!session) location.replace(`/login?next=${encodeURIComponent("/-/telegram/")}`);
+else {
+  const { data: code, error } = await sb.rpc("telegram_code");
+  if (error) ($("title").textContent = "Couldn't connect"), ($("msg").textContent = `${error.message}. Try Connect Telegram in the chat bar again.`);
+  else {
+    $("open").href = `https://t.me/OnionskinStudioBot?start=${code}`;
+    addEventListener("visibilitychange", () => { if (document.hidden) ($("title").textContent = "Telegram is open"), ($("msg").textContent = "You can close this tab."), ($("open").hidden = true); });
+    location.href = `tg://resolve?domain=OnionskinStudioBot&start=${code}`;
+    setTimeout(() => { if (!document.hidden) $("open").hidden = false; }, 2000);
+  }
+}
+</script>
+<script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
+</body>
+</html>

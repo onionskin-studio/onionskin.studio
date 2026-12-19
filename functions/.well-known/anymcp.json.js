@@ -11,6 +11,9 @@ export const onRequestGet = ({ request }) => Response.json({
   aud: "authenticated",
   confirm: ["delete_scene"],
   model: "opus",
+  pushJwksUrl: `${new URL(request.url).origin}/.well-known/anymcp-push.json`, // our signing key, for Telegram connects
+  telegram: true,
+  telegramConnect: `${new URL(request.url).origin}/-/telegram/`, // the bar's "Connect Telegram" opens this
   browser: true, // users can give their agent a headless browser
   tools: { allow: [ // more MCP connections users can add in the bar (Google ones with their own client; custom = any MCP URL)
     { name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", preinstalled: true, ownClient: true, scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify" },
