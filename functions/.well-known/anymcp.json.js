@@ -15,10 +15,7 @@ export const onRequestGet = ({ request }) => Response.json({
   telegram: true,
   telegramConnect: `${new URL(request.url).origin}/-/telegram/`, // the bar's "Connect Telegram" opens this
   browser: true, // users can give their agent a headless browser
-  tools: { allow: [ // more MCP connections users can add in the bar (Google ones with their own client; custom = any MCP URL)
-    { name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", preinstalled: true, ownClient: true, scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify" },
-    { name: "Google Calendar", url: "https://calendarmcp.googleapis.com/mcp/v1", preinstalled: true, ownClient: true, scope: "https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events" },
-    { custom: true },
-  ] },
+  homeConnection: false, // no Tailscale home connection for the browser
+  tools: { allow: [{ custom: true }] }, // users may add any MCP server by URL (no built-in Google sign-in)
   instructions: INSTRUCTIONS,
 }, { headers: { "access-control-allow-origin": "*", "cache-control": "max-age=300" } });
