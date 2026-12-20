@@ -751,11 +751,24 @@ export const publish = async (id = sceneId) => { // a link that plays this scene
   const share = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
   const { error } = await sb.from("scenes").update({ share }).eq("id", id);
   if (error) return toast(error.message);
-  await listScenes(), copy(shareUrl({ share }), "Published: link copied. It always plays the latest version.");
+  await listScenes(), refreshEmbed(), copy(shareUrl({ share }), "Published: link copied. It always plays the latest version.");
 };
 export const copyEmbed = () => { // HTML for any site: the published scene as a looping animated SVG, always the latest version; a still for people who turn off motion
   const r = scenes.find((x) => x.id === sceneId), u = `${location.origin}/embed/${r.share}`, alt = r.name.replace(/[&<"]/g, (c) => `&#${c.charCodeAt(0)};`);
   copy(`<picture><source srcset="${u}?still=0" media="(prefers-reduced-motion: reduce)"><img src="${u}" width="${doc.w}" height="${doc.h}" alt="${alt}" style="max-width:100%;height:auto"></picture>`, "Embed code copied: paste it into any web page");
+};
+let embedWk = null, embedTimer = 0;
+const refreshEmbed = () => { // a published scene's embed follows its edits: rendered in a worker, kept in embeds for /embed/<share>
+  const r = scenes.find((x) => x.id === sceneId);
+  if (!user || !r?.share) return;
+  const d = doc; // this scene's, even if you open another meanwhile
+  clearTimeout(embedTimer), (embedTimer = setTimeout(() => {
+    if (!embedWk) (embedWk = new Worker(new URL("./embedWorker.js", import.meta.url), { type: "module" })), (embedWk.onmessage = async ({ data: { scene, ...e } }) => {
+      const { error } = await sb.from("embeds").upsert({ scene_id: scene, ...e, updated_at: new Date().toISOString() });
+      if (error) console.warn("embed", error.message);
+    });
+    embedWk.postMessage({ scene: r.id, doc: d, id: "os" + r.share.slice(0, 8) });
+  }, 2000));
 };
 export const unpublish = async (id = sceneId) => {
   const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
@@ -797,6 +810,7 @@ async function cloudSave() { // the user's edit: saved, and the agent's critique
   savedJSON = j;
   const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
   if (error) return (savedJSON = ""), toast("Couldn't save: " + error.message);
+  refreshEmbed();
   const m = mainsOf(doc), here = sceneId;
   for (let n = 0, more = true; more && n < 5; n++) { more = false; for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && doc.components?.[L.component] && !m[L.component]) (m[L.component] = doc.components[L.component]), (more = true); } // what a main holds copies of (and what those hold) travels with it
   const mj = JSON.stringify(m);
@@ -819,7 +833,7 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
     clearTimeout(cloudTimer), pause(), fresh && snap(), (doc = d), (selKey = null);
     if (!cur()) sel = null;
     (T = clamp(T, 0, doc.duration)), rebuild();
-    if (fresh) toast("The agent changed the scene (Undo takes it back)");
+    if (fresh) toast("The agent changed the scene (Undo takes it back)"), refreshEmbed();
   }
   if (touch) await sb.from("scenes").update({ opened_at: new Date().toISOString() }).eq("id", id); // opened, not edited: the agent works on the scene you last opened
 }

@@ -459,3 +459,10 @@ export const sculpt = (cmds, x, y, r, dx, dy) => cmds.map((s) => [s[0], ...s.sli
   const j = k - (k % 2), d = Math.hypot(a[j] - x, a[j + 1] - y) / r, w = d < 1 ? (1 - d * d) ** 2 : 0;
   return v + (k % 2 ? dy : dx) * w;
 })]);
+
+// A published scene on someone's site (/embed/<share>): it loops, and its still (for people who turn off motion) is where it comes to rest. ver: a hash of the SVG, the ETag.
+export async function embedSvgs(doc, id) {
+  const svg = animatedSvg({ ...doc, loop: true }, { id, fps: 24 }).svg, still = staticSvg(doc, doc.loop ? 0 : doc.duration, { id });
+  const ver = [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(svg + still)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return { ver, svg, still };
+}
