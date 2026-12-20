@@ -1,5 +1,6 @@
-import { Component, Group, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
+import { Component, Group, Library, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import * as E from "@/engine";
@@ -36,14 +37,29 @@ export function LayersPanel({ s }) {
             more={<><Button variant="ghost" size="icon-xs" aria-label={`Duplicate ${r.name}`} onClick={() => E.duplicateScene(r)}><Copy /></Button><Button variant="ghost" size="icon-xs" aria-label={`Delete ${r.name}`} onClick={() => E.deleteScene(r)}><Trash2 /></Button></>} />)}
         </Section>
       </>}
-      {Object.keys(s.doc.components ?? {}).length > 0 && <nav aria-labelledby="comps-h" className="shrink-0 border-b pb-1.5">{/* the file's components: place a copy */}
-        <h2 id="comps-h" className="flex h-9 items-center pl-3 text-xs font-medium text-muted-foreground">Components</h2>
+      {page && <nav aria-labelledby="comps-h" className="shrink-0 border-b pb-1.5">{/* the file's components, ones from libraries, and publishing this file as one */}
+        <h2 id="comps-h" className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">Components
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries"><Library /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
+              <DropdownMenuItem onSelect={E.publishLibrary}><Upload /> Publish this file as a library</DropdownMenuItem>
+              {s.libs.filter((l) => l.id !== E.fileOf(s.sceneId)?.id).map((l) => <div key={l.id}>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">From {l.name}</DropdownMenuLabel>
+                {Object.entries(l.library.components ?? {}).map(([cid, c]) => <DropdownMenuItem key={cid} onSelect={() => E.placeFromLibrary(l.id, cid)}><Component className="text-primary" /> {c.name}</DropdownMenuItem>)}
+              </div>)}
+              {!s.libs.some((l) => l.id !== E.fileOf(s.sceneId)?.id) && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">No other file is published as a library yet.</DropdownMenuLabel>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </h2>
+        {E.libUpdates().length > 0 && <button type="button" onClick={E.updateFromLibraries} className="mx-1.5 mb-1 flex w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-left text-xs text-primary hover:bg-primary/15"><RefreshCw className="size-3" /> Library updates: {E.libUpdates().length}. Update</button>}
         <ul className="max-h-32 overflow-y-auto px-1.5">
-          {Object.entries(s.doc.components).map(([id, c]) => (
+          {Object.entries(s.doc.components ?? {}).map(([id, c]) => (
             <li key={id} className="group flex h-7 items-center rounded-md pr-1 text-sm hover:bg-muted">
-              <Component className="ml-2 size-3.5 shrink-0 text-primary" aria-hidden /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}</span>
+              <Component className="ml-2 size-3.5 shrink-0 text-primary" aria-hidden /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {s.libs.find((l) => l.id === c.lib)?.name ?? "library"}</span>}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Place a copy of ${c.name}`} onClick={() => E.placeComponent(id)}><Plus /></Button>
             </li>))}
+          {!Object.keys(s.doc.components ?? {}).length && <li className="px-2 py-1 text-xs text-muted-foreground">None yet: select layers and press ⌥⌘K, or take one from a library.</li>}
         </ul>
       </nav>}
       <h2 id="layers-h" className="flex h-10 shrink-0 items-center justify-between px-3 text-xs font-medium text-muted-foreground">

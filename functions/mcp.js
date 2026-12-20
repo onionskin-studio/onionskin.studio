@@ -239,6 +239,11 @@ const TOOLS = [
         if (it.id && d.layers.some((x) => x.id === it.id)) throw new Error(`There's already a layer "${it.id}"`);
         const L = layer(it.type, { x: d.w / 2, y: d.h / 2, name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
         d.layers.push(L), parentOk(d, L);
+        if (L.type === "instance" && !d.components?.[L.component]) { // a component from one of the user's libraries: copy that version in
+          const [lib] = await db(env, `files?user_id=eq.${uid}&library->components->>${encodeURIComponent(L.component)}=not.is.null&select=id,library`);
+          if (!lib) throw new Error(`No component "${L.component}" in this file or your libraries (see get_scene and libraries)`);
+          d.components = { ...d.components, [L.component]: { ...lib.library.components[L.component], lib: lib.id, v: lib.library.at } };
+        }
       }
       const out = await save(env, row, d);
       return brief(row, out, { added: out.layers.slice(-a.layers.length).map((L) => L.id) });
@@ -335,6 +340,17 @@ const TOOLS = [
       const points = anchors(c).map((P, n) => ({ point: n, x: r(P.x), y: r(P.y), ...(P.in && { in: [r(c[P.in[0]][P.in[1]]), r(c[P.in[0]][P.in[1] + 1])] }), ...(P.out && { out: [r(c[P.out[0]][P.out[1]]), r(c[P.out[0]][P.out[1] + 1])] }) }));
       if (a.ops?.length) await save(env, row, d);
       return text({ points });
+    } },
+  { name: "libraries", description: "The user's component libraries: files that published their components, each component's id, name and parts. Place one in any file with add_layers type instance, props component (its id).", inputSchema: obj({}), annotations: RO,
+    run: async (a, { env, uid }) => text((await db(env, `files?user_id=eq.${uid}&library=not.is.null&select=id,name,library`)).map((f) => ({ file: f.id, name: f.name, published: f.library.at,
+      components: Object.entries(f.library.components ?? {}).map(([id, c]) => ({ id, name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) })) }))) },
+  { name: "publish_library", description: "Publish a file's components as a library (or a new version of it), so other files can use them; files that use it get an update to accept.", inputSchema: obj({ file: { type: "string", description: "file id (list_scenes); default the open scene's file" } }),
+    run: async (a, { env, uid }) => {
+      const fid = a.file ?? (await load(env, uid)).file_id, rows = await db(env, `scenes?file_id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}&select=doc`), components = {};
+      for (const r of rows) { const d = clean(r.doc); if (d) Object.assign(components, mainsOf(d)); }
+      if (!Object.keys(components).length) throw new Error("That file has no components yet (make_component first)");
+      await db(env, `files?id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ library: { components, at: new Date().toISOString() } }) });
+      return text({ published: Object.entries(components).map(([id, c]) => `${id} (${c.name})`) });
     } },
   { name: "make_component", description: 'Make a layer (with what is attached to it) a main component, or with off: true stop. Copies are add_layers type "instance" with props component (the id this returns), x/y, scale, start (s), overrides {partId: {text, fill, hidden}}; changing the main updates every copy on every page of the file. guide "components".',
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, off: { type: "boolean" } }, ["layer"]),

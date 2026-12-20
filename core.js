@@ -54,7 +54,8 @@ export function clean(d) {
   const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
     layers: cleanLayers(d.layers, 150) };
   const comps = Object.entries(d.components && typeof d.components === "object" ? d.components : {}).slice(0, 60).filter(([, c]) => Array.isArray(c?.layers))
-    .map(([id, c]) => [String(id).slice(0, 40), { name: String(c.name ?? "Component").slice(0, 60), w: num(c.w, 120), h: num(c.h, 120), layers: cleanLayers(c.layers, 80) }]);
+    .map(([id, c]) => [String(id).slice(0, 40), { name: String(c.name ?? "Component").slice(0, 60), w: num(c.w, 120), h: num(c.h, 120), layers: cleanLayers(c.layers, 80),
+      ...(/^[0-9a-f-]{36}$/.test(c.lib ?? "") && { lib: c.lib, v: String(c.v ?? "").slice(0, 40) }) }]); // lib/v: from another file's library, at that version
   if (comps.length) out.components = Object.fromEntries(comps);
   return out;
 }

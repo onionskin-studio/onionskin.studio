@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -788,7 +788,7 @@ async function signedIn(session) {
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
   const want = new URLSearchParams(location.search).get("s") ?? mineShared, id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
-  if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), await listScenes(), loadBoard();
+  if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), await listScenes(), loadBoard(), loadLibs();
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   subscribe_(), loadBar();
 }
@@ -799,7 +799,7 @@ export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {
   if (location.pathname + location.search !== "/app?s=" + id) history.pushState(null, "", "/app?s=" + id);
   if (sceneId && sceneId !== id) clearTimeout(cloudTimer), await cloudSave(); // the frame you're leaving keeps its last edit
-  (settings = home = false), notify(), await pull(id, true), await listScenes(), loadBoard();
+  (settings = home = false), notify(), await pull(id, true), await listScenes(), loadBoard(), loadLibs();
 };
 export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
 export const goHome = async () => {
@@ -881,6 +881,29 @@ const made = async (id, withPage) => { // record a create: undo takes it away, r
   const row = await rowOf(id), page = withPage ? (await sb.from("pages").select("*").eq("id", row.page_id).single()).data : null;
   record(() => unmake([id], page?.id), () => restore({ page, rows: [row] }));
 };
+// ---- libraries: a file publishes its components; other files copy them in (lib, v) and take newer versions when they're published ----
+let libs = [];
+export async function loadLibs() { const { data } = await sb.from("files").select("id,name,library").not("library", "is", null); libs = data ?? []; notify(); return libs; }
+export async function publishLibrary() {
+  const f = fileOf(), { data } = await sb.from("scenes").select("doc").eq("file_id", f.id), components = {};
+  for (const r of data ?? []) { const d = clean(r.doc); if (d) Object.assign(components, mainsOf(d)); } // the file's own mains, not ones it uses from elsewhere
+  if (!Object.keys(components).length) return toast("This file has no components to publish yet");
+  const { error } = await sb.from("files").update({ library: { components, at: new Date().toISOString() } }).eq("id", f.id);
+  error ? toast(error.message) : (toast(`Published ${Object.keys(components).length} components: other files can use them now`), loadLibs());
+}
+export async function placeFromLibrary(lib, cid) {
+  const L = libs.find((x) => x.id === lib), C = L?.library?.components?.[cid];
+  if (!C) return;
+  snap(), (doc.components = { ...doc.components, [cid]: { ...structuredClone(C), lib, v: L.library.at } }), placeComponent(cid);
+}
+export const libUpdates = () => Object.entries(doc.components ?? {}).filter(([cid, c]) => { const L = c.lib && libs.find((x) => x.id === c.lib); return L?.library?.components?.[cid] && L.library.at > (c.v ?? ""); });
+export async function updateFromLibraries() { // every frame of this file takes the newest published versions
+  const f = fileOf(), { data } = await sb.from("scenes").select("id,doc").eq("file_id", f.id);
+  const take = (d) => { let n = 0; for (const [cid, c] of Object.entries(d.components ?? {})) { const L = c.lib && libs.find((x) => x.id === c.lib), N = L?.library?.components?.[cid]; if (N && L.library.at > (c.v ?? "")) (d.components[cid] = { ...structuredClone(N), lib: c.lib, v: L.library.at }), n++; } return n; };
+  snap(), take(doc), changed();
+  for (const r of data ?? []) if (r.id !== sceneId && r.doc && take(r.doc)) await sb.from("scenes").update({ doc: r.doc }).eq("id", r.id);
+  toast("Updated from the libraries"), loadBoard();
+}
 // The page's other frames, to draw on the board around the one being edited
 let board = {};
 async function loadBoard() {
