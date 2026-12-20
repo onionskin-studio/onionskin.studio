@@ -52,7 +52,7 @@ export function Toolbar({ s }) {
       {s.viewer ? (
         <Button asChild size="sm" className="ml-auto"><a href="/login?next=%2Fapp" onClick={E.remix}>Sign up to remix this</a></Button>
       ) : s.home ? (
-        <div className="ml-auto">{me}</div>
+        <div className="ml-auto flex">{me}</div>
       ) : (
         <>
           <div role="toolbar" aria-label="Add a layer" className="max-md:hidden flex items-center gap-0.5">
