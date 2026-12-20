@@ -244,3 +244,34 @@ export function toCss(doc, name = "scene") {
   if (!rules.length) return `/* ${name}: nothing is animated yet */`;
   return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element. */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;
 }
+
+// ---- sculpting, like clay (the editor's sculpt brush and the agent's sculpt tool) ----
+// A rect or ellipse as path data around its centre, so it can be reshaped: an ellipse as 8 smooth points, a rect's rounded corners as curves.
+export function shapeD(L) {
+  const a = L.w / 2, b = L.h / 2, r = Math.min(L.radius || 0, Math.abs(a), Math.abs(b)), A = (x, y) => (r ? `A ${r} ${r} 0 0 1 ${x} ${y} ` : "");
+  if (L.type === "ellipse") return fromCmds(toCmds(`M ${a} 0 ${Array.from({ length: 8 }, (_, i) => `A ${a} ${b} 0 0 1 ${a * Math.cos(((i + 1) * Math.PI) / 4)} ${b * Math.sin(((i + 1) * Math.PI) / 4)}`).join(" ")} Z`));
+  return fromCmds(toCmds(`M ${-a + r} ${-b} H ${a - r} ${A(a, -b + r)}V ${b - r} ${A(a - r, b)}H ${-a + r} ${A(-a, b - r)}V ${-b + r} ${A(-a + r, -b)}Z`));
+}
+export const toPath = (L) => (["rect", "ellipse"].includes(L.type) && ((L.d = shapeD(L)), (L.type = "path")), L);
+export const apply = (m, u, v) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
+export const invert = (m) => { const det = m[0] * m[3] - m[1] * m[2] || 1e-9; return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]; };
+const seg = (c, i) => { const p = c[i - 1].slice(-2), s = c[i]; return s[0] === "L" ? [p, p, s.slice(1), s.slice(1)] : [p, s.slice(1, 3), s.slice(3, 5), s.slice(5)]; };
+const on = (q, t) => [0, 1].map((a) => (1 - t) ** 3 * q[0][a] + 3 * (1 - t) ** 2 * t * q[1][a] + 3 * (1 - t) * t * t * q[2][a] + t ** 3 * q[3][a]);
+const step = (c, [k, i]) => (k === "curve" ? c.map((s, j) => (j === i ? ["C", ...c[i - 1].slice(-2), s[1], s[2], s[1], s[2]] : [...s])) : insertPoint(c, i, 0.5));
+// The steps that give the outline enough points near (x, y) to bend there: straight sides become curves, long ones split. Replay them on each shape key so a morph still lines up.
+export function refine(cmds, x, y, r) {
+  let c = cmds;
+  const steps = [], go = (s) => ((c = step(c, s)), steps.push(s)), near = (i) => /^[LC]$/.test(c[i][0]) && [0, 0.25, 0.5, 0.75, 1].some((t) => Math.hypot(...on(seg(c, i), t).map((v, a) => v - [x, y][a])) < r);
+  for (let i = 1; i < c.length; i++) if (c[i][0] === "L" && near(i)) go(["curve", i]);
+  for (let n = 0; n < 3; n++) for (let i = c.length - 1; i > 0; i--) {
+    const q = c[i][0] === "C" && near(i) && seg(c, i);
+    if (q && c.length < 160 && Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]) > r * 0.6) go(["split", i]);
+  }
+  return steps;
+}
+export const replay = (cmds, steps) => steps.reduce(step, cmds);
+// Every point and handle within r of (x, y) moves by (dx, dy), the nearest the most, falling off smoothly to nothing at r.
+export const sculpt = (cmds, x, y, r, dx, dy) => cmds.map((s) => [s[0], ...s.slice(1).map((v, k, a) => {
+  const j = k - (k % 2), d = Math.hypot(a[j] - x, a[j + 1] - y) / r, w = d < 1 ? (1 - d * d) ** 2 : 0;
+  return v + (k % 2 ? dy : dx) * w;
+})]);

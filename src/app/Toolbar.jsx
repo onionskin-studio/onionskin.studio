@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -50,6 +50,7 @@ export function Toolbar({ s }) {
               <Tip key={t} label={label}><Button variant="ghost" size="icon-sm" aria-label={`Add ${label.toLowerCase()}`} onClick={() => E.addShape(t)}><Icon /></Button></Tip>
             ))}
             <Tip label="Pen" keys="click, drag, Enter"><Button variant="ghost" size="icon-sm" aria-label="Pen tool" aria-pressed={!!s.pen} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={E.togglePen}><PenTool /></Button></Tip>
+            <Tip label="Sculpt" keys="drag an outline; [ ] size"><Button variant="ghost" size="icon-sm" aria-label="Sculpt brush" aria-pressed={!!s.brush} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={E.toggleSculpt}><Hand /></Button></Tip>
             <Tip label="Text"><Button variant="ghost" size="icon-sm" aria-label="Add text" onClick={() => E.addShape("text")}><Type /></Button></Tip>
             <Tip label="Image"><Button variant="ghost" size="icon-sm" aria-label="Add image" onClick={() => file.current.click()}><ImagePlus /></Button></Tip>
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (E.addImage(e.target.files[0]), (e.target.value = ""))} />

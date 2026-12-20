@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -74,7 +74,7 @@ const evenly = (d, n) => [...Array(n).keys()].map((i) => +((i * d.duration) / (d
 const CRIT = {
   design: {
     judge: "proportion, anatomy, shape, color and appeal",
-    act: "edit_path to reshape, edit_layer for size, position and color, add_layers or remove_layers for parts you made",
+    act: "sculpt or edit_path to reshape, edit_layer for size, position and color, add_layers or remove_layers for parts you made",
     restart: "redraw it from simple shapes with a different idea (remove only layers you made; ask before touching the user's)",
     lenses: [
       "Describe and analyse. Say plainly what's there, then how it's built. Proportions: one style, kept (chibi head about 1/2 of the height, cartoon about 1/3, realistic about 1/7); eyes near the head's midline, ears between brow and nose line, elbows at the waist, wrists at the hips, hands about face size, feet a bit longer than hands. Anatomy: limbs taper and bend only at joints, the neck tucks behind the jaw, shoulders wider than the neck, nothing floats or leaves gaps, left and right match. Where does the eye land first, and does the silhouette read filled in black?",
@@ -251,12 +251,39 @@ const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { layer: oneLayer(out, L.id) });
     } },
+  { name: "sculpt", description: "Shape an outline like clay: each stroke grabs the outline near canvas point x/y within radius and moves it by dx/dy, or pushes it out (amount > 0) or in (< 0) from the shape's middle; the nearest part moves most, points are added where it bends. A rect or ellipse becomes a path first (no strokes: just that). If d is animated, pass at.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, at: { type: "number" }, strokes: { type: "array", maxItems: 30, items: obj({ x: { type: "number" }, y: { type: "number" }, radius: { type: "number", minimum: 4, maximum: 400 }, dx: { type: "number" }, dy: { type: "number" }, amount: { type: "number" } }, ["x", "y", "radius"]) } }, ["layer"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer), t = clamp(+a.at || 0, 0, d.duration);
+      if (!["rect", "ellipse", "path"].includes(L.type)) throw new Error(`${L.name} is ${L.type}: only rects, ellipses and paths can be sculpted`);
+      toPath(L);
+      const ks = L.keys.d ?? [];
+      if (ks.length && a.strokes?.length) {
+        if (a.at === undefined) throw new Error("This path's shape is animated: pass at (seconds)");
+        if (!ks.some((k) => Math.abs(k.t - t) < 1e-3)) ks.push({ t, value: at(L, "d", t), ease: "ease" }), ks.sort((x, y) => x.t - y.t);
+      }
+      const ki = ks.length ? ks.findIndex((k) => Math.abs(k.t - t) < 1e-3) + 1 : 0, m = matrix(d, L, t), inv = invert(m), k = Math.hypot(m[0], m[1]) || 1;
+      let all = [L.d, ...ks.map((x) => x.value)].map(toCmds);
+      for (const st of a.strokes ?? []) { // canvas → the layer's own coordinates
+        const [u, v] = apply(inv, st.x, st.y), r = st.radius / k, [x0, y0, x1, y1] = box({ ...L, d: fromCmds(all[ki]), keys: {} }, 0);
+        const [ex, ey] = apply(inv, st.x + (st.dx ?? 0), st.y + (st.dy ?? 0));
+        let du = ex - u, dv = ey - v;
+        if (st.amount) { const ox = u - (x0 + x1) / 2, oy = v - (y0 + y1) / 2, n = Math.hypot(ox, oy) || 1; (du += (ox / n) * (st.amount / k)), (dv += (oy / n) * (st.amount / k)); }
+        const steps = refine(all[ki], u, v, r);
+        all = all.map((c) => replay(c, steps)), (all[ki] = sculpt(all[ki], u, v, r, du, dv));
+      }
+      const out = all.map(fromCmds);
+      for (const x of out) check("d", x);
+      (L.d = out[0]), ks.forEach((x, i) => (x.value = out[i + 1]));
+      const saved = await save(env, row, d);
+      return brief(row, saved, { layer: oneLayer(saved, L.id) });
+    } },
   { name: "edit_path", description: "Reshape a path point by point, like Illustrator's direct selection, instead of rewriting d. Without ops it lists the points (index, x/y and the in/out curve handles, in the layer's coordinates). ops run in order: move (the point to x/y, its handles come along; in/out set a handle's position, turning a straight side into a curve), add (a new point on the segment arriving at `point`, at t 0-1, shape unchanged), delete (the curves either side join). If d is animated, pass at: moves change the shape key there (made if needed); add and delete change every key so the morph still lines up.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, at: { type: "number" }, ops: { type: "array", maxItems: 100, items: obj({ op: { type: "string", enum: ["move", "add", "delete"] }, point: { type: "integer", minimum: 0 }, x: { type: "number" }, y: { type: "number" },
       in: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, out: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, t: { type: "number" } }, ["op", "point"]) } }, ["layer"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer), ks = L.keys.d ?? [], t = clamp(+a.at || 0, 0, d.duration);
-      if (L.type !== "path") throw new Error(`${L.name} isn't a path`);
+      if (L.type !== "path") throw new Error(`${L.name} isn't a path (sculpt turns a rect or ellipse into one)`);
       if (ks.length && a.ops?.length) {
         if (a.at === undefined) throw new Error("This path's shape is animated: pass at (seconds)");
         if (!ks.some((k) => Math.abs(k.t - t) < 1e-3)) ks.push({ t, value: at(L, "d", t), ease: "ease" }), ks.sort((x, y) => x.t - y.t);
@@ -356,7 +383,7 @@ const TOOLS = [
 ];
 
 // Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["simulate", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["simulate", "sculpt", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.

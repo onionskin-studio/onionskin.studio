@@ -91,6 +91,9 @@ export function Inspector({ s }) {
                       <Spline /> {s.editing ? "Done editing points" : "Edit points"}
                     </Button>
                   )}
+                  {title === "Layer" && (L.type === "rect" || L.type === "ellipse") && (
+                    <Button variant="outline" size="sm" className="col-span-2 mt-1 h-7 text-xs" onClick={() => E.convertToPath(L)}><Spline /> Convert to path</Button>
+                  )}
                 </fieldset>
               );
             })}

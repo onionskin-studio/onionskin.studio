@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
@@ -15,7 +15,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings });
 
 // ---- drawing ----
 const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
@@ -63,12 +63,10 @@ let cv = null, g = null;
 const DPR = Math.min(2, devicePixelRatio || 1);
 export function attach(canvas) { // the stage canvas, once React has made it
   (cv = canvas), (g = cv.getContext("2d")), (cv.width = 640 * DPR), (cv.height = 400 * DPR);
-  Object.assign(cv, { onpointerdown: onDown, onpointermove: onMove, onpointerup: onUp, onpointercancel: onUp, ondblclick: onDbl });
+  Object.assign(cv, { onpointerdown: onDown, onpointermove: onMove, onpointerup: onUp, onpointercancel: onUp, ondblclick: onDbl, onpointerleave: () => brush && ((brush.at = null), paint()) });
   paint();
 }
 const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.duration : clamp(t, 0, doc.duration));
-const apply = (m, u, v) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
-const invert = (m) => { const det = m[0] * m[3] - m[1] * m[2] || 1e-9; return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]; };
 function handles(L) { // the selection box's corners and handles, on the canvas
   const m = matrix(doc, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
   const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
@@ -81,6 +79,7 @@ function paint() {
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
   if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
   if (pen) return drawPen();
+  if (brush) return drawBrush();
   const L = cur();
   if (!L || playing || L.hidden) return;
   if (editing()) return drawPoints(L);
@@ -182,6 +181,7 @@ const onDown = (e) => {
   const [px, py] = pt(e), tol = (14 * doc.w) / cv.getBoundingClientRect().width;
   if (pen) return penDown(Math.round(px), Math.round(py), tol), cv.setPointerCapture(e.pointerId);
   pause(), (drag = null);
+  if (brush) return sculptDown(px, py), drag && cv.setPointerCapture(e.pointerId);
   const E = editing(), ph = E && pointAt(E, px, py, tol);
   if (ph && !ph.h && e.altKey) pathAll(E, (c) => curvePoint(c, ph.n)), (ph.h = "pull"), (ph.c = toCmds(at(E, "d", T))); // Alt-drag an anchor: pull out smooth handles
   if (ph) return (pe.n = ph.n), (drag = { k: "pt", L: E, h: ph.h, px, py, c0: ph.c, inv: invert(matrix(doc, E, T)), smooth: smooth(ph.c, anchors(ph.c)[ph.n]), moved: false }), cv.setPointerCapture(e.pointerId), paint();
@@ -196,7 +196,9 @@ const onDown = (e) => {
 };
 const onMove = (e) => {
   if (pen) return penMove(...pt(e).map(Math.round));
+  if (brush && !drag) return (brush.at = pt(e)), paint();
   if (!drag) return;
+  if (drag.k === "sculpt") return sculptMove(...pt(e));
   const [px, py] = pt(e), d = drag, L = d.L;
   if (!d.moved) snap(), (d.moved = true);
   if (d.k === "move") { const [dx, dy] = [px - d.px, py - d.py], i = d.inv; put(L, "x", Math.round(d.X + i[0] * dx + i[2] * dy)), put(L, "y", Math.round(d.Y + i[1] * dx + i[3] * dy)); } // in the parent's coordinates
@@ -208,17 +210,50 @@ const onMove = (e) => {
 const onUp = () => (drag = null) || (pen && (pen.down = false));
 const onDbl = (e) => {
   if (pen) return penDone(false);
+  if (brush) return;
   const [px, py] = pt(e), E = editing();
   if (!E) return editPoints(hit(px, py));
   const s = segAt(E, px, py, (10 * doc.w) / cv.getBoundingClientRect().width);
   if (s) pathAll(E, (c) => insertPoint(c, s.i, s.t)), (pe.n = anchors(toCmds(E.d)).findIndex((a) => a.i === s.i)), changed();
 };
 
+// ---- the sculpt brush: drag the outline of a shape to push it in or pull it out, like clay; [ and ] size the brush ----
+let brush = null; // { r: its radius (canvas px), at: the pointer }
+export function toggleSculpt() {
+  if (brush) brush = null;
+  else pen && penTool(false), (pe = null), (brush = { r: 40, at: null }), cur() && !ONLY.shape(cur()) && select(null);
+  cv && (cv.style.cursor = brush ? "none" : ""), paint(), notify();
+}
+const sculptable = (L) => L && !L.hidden && ONLY.shape(L);
+function sculptDown(px, py) {
+  const L = sculptable(cur()) ? cur() : hit(px, py);
+  if (!sculptable(L)) return toast("Pick a shape to sculpt: a rectangle, ellipse or path");
+  select(L.id), (drag = { k: "sculpt", L, px, py, moved: false });
+}
+function sculptMove(px, py) {
+  const d = drag, L = d.L;
+  if (!d.moved) { // the first move: one undo step that makes it a path and adds points under the brush, then the drag bends them
+    const m = matrix(doc, L, T);
+    snap(), toPath(L), (d.moved = true), (d.inv = invert(m)), ([d.u0, d.v0] = apply(d.inv, d.px, d.py)), (d.r = brush.r / (Math.hypot(m[0], m[1]) || 1));
+    try { const steps = refine(toCmds(at(L, "d", T)), d.u0, d.v0, d.r); pathAll(L, (c) => replay(c, steps), true); } catch {} // keys that don't line up: bend the points there are
+    d.c0 = toCmds(at(L, "d", T));
+  }
+  const [u, v] = apply(d.inv, px, py);
+  (brush.at = [px, py]), put(L, "d", fromCmds(sculpt(d.c0, d.u0, d.v0, d.r, u - d.u0, v - d.v0))), changed();
+}
+function drawBrush() {
+  const L = cur();
+  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5);
+  if (sculptable(L)) { g.setLineDash([5, 4]), g.beginPath(); const h = handles(L); h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]); }
+  if (brush.at) g.beginPath(), g.arc(...brush.at, brush.r, 0, 2 * Math.PI), g.stroke(), (g.fillStyle = "#7b4bd6"), g.beginPath(), g.arc(...brush.at, 2, 0, 2 * Math.PI), g.fill();
+}
+export const convertToPath = (L) => (snap(), toPath(L), changed());
+
 // ---- the pen: click for a corner point, drag for a smooth one; click the first point to close, Enter or double-click to finish ----
 let pen = null; // { pts: [{ x, y, ix, iy, ox, oy }] (canvas coordinates), at: the pointer, down }
 function penTool(on) {
   if (!on) pen = null;
-  else pause(), select(null), (pen = { pts: [], at: null, down: false });
+  else pause(), select(null), (brush = null), (pen = { pts: [], at: null, down: false });
   cv && (cv.style.cursor = on ? "crosshair" : ""), paint(), notify();
 }
 export const togglePen = () => (pen ? penDone(false) : penTool(true));
@@ -262,9 +297,9 @@ function drawPen() {
 
 // ---- a path's points (double-click it): drag anchors and handles, double-click the outline to add a point, Delete removes the selected one ----
 function editing() { const L = cur(); return pe && L?.id === pe.id && !L.hidden ? L : null; }
-function pathAll(L, fn) { // the same change to the shape and every key of it, so a morph still lines up
+function pathAll(L, fn, snapped) { // the same change to the shape and every key of it, so a morph still lines up
   const ks = L.keys.d ?? [], v = [L.d, ...ks.map((k) => k.value)].map((d) => fromCmds(fn(toCmds(d))));
-  snap(), (L.d = v[0]), ks.forEach((k, i) => (k.value = v[i + 1]));
+  snapped || snap(), (L.d = v[0]), ks.forEach((k, i) => (k.value = v[i + 1]));
 }
 export function editPoints(L) {
   if (L?.type !== "path" || L.hidden) return;
@@ -409,6 +444,8 @@ addEventListener("keydown", (e) => {
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
   else if (e.key === "Escape" && pe) stopEditing();
+  else if (e.key === "Escape" && brush) toggleSculpt();
+  else if (brush && (e.key === "[" || e.key === "]")) (brush.r = clamp(brush.r * (e.key === "]" ? 1.25 : 0.8), 8, 300)), paint();
   else if (e.key === "Delete" || e.key === "Backspace") selKey ? delKey() : editing() && pe.n >= 0 ? delPoint() : cur() && remove(cur());
 });
 

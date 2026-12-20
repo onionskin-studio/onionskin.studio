@@ -9,7 +9,7 @@ A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h,
 - sx/sy: squash and stretch along its own axes (1 = none); keep the volume (sx·sy ≈ 1).
 - px/py: the pivot, in its own coordinates: it turns and scales about (px, py), e.g. an arm's shoulder end, a body's feet.
 - parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it.
-- text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with edit_path rather than rewriting d); radius for rect corners.
+- text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
 - fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
 add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
 
@@ -20,6 +20,7 @@ add_layers builds many at once (give ids so later items can use them as parent);
 - set_keyframes replaces a whole track (keys: [] removes it); edit_layer with at sets one key; set_scene retime stretches every key to a new duration; start_over clears all motion.`,
 
   rigging: `Start characters from an example (new_scene example) rather than a blank canvas: ${Object.entries(EXAMPLES).map(([k, x]) => `${k}: ${x.about}`).join("; ")}.
+Bodies aren't circles: start from an ellipse, then sculpt it (a waist pushed in, a belly or chest pulled out, a head's jaw and cheeks) until it has a silhouette.
 Hand-build a rig with add_layers in one call: body, then the head (parent: body) with the face parts on it (parent: head); each limb a capsule whose pivot (px/py) sits at its joint, parented to the body. The body's pivot at its feet, so it squashes from the ground.
 Animate pose to pose, then offset the parts: the body leads; head, arms and hair follow 2-4 frames later, overshoot, settle. Move rigs with apply_motion presets (guide motions) and physics (guide physics) rather than guessed keys.`,
 
