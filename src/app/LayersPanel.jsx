@@ -1,3 +1,4 @@
+import { LayerMenu } from "./LayerMenu";
 import { useState } from "react";
 import { Preview, useClock } from "./Catalog";
 import { Component, Group, LayoutGrid, Library, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
@@ -83,11 +84,11 @@ export function LayersPanel({ s }) {
             const Icon = ICON[L.type] ?? Square, on = L.id === s.sel || s.more.includes(L.id);
             return (
               <li key={L.id} className={cn("group flex h-8 items-center rounded-md pr-1 text-sm", on ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>
-                <button type="button" aria-pressed={on} onClick={(e) => E.select(L.id, e.shiftKey)} style={{ paddingLeft: 8 + depth(s.doc, L) * 14 }}
+                <LayerMenu s={s}><button type="button" aria-pressed={on} onClick={(e) => E.select(L.id, e.shiftKey)} onContextMenu={() => !on && E.select(L.id)} style={{ paddingLeft: 8 + depth(s.doc, L) * 14 }}
                   className={cn("flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", L.hidden && "opacity-45")}>
                   {L.component && L.type !== "instance" ? <Component className="size-3.5 shrink-0 text-primary" aria-label="Main component" /> : <Icon className={cn("size-3.5 shrink-0 opacity-70", L.type === "instance" && "text-primary opacity-100")} aria-hidden />}
                   <span className="truncate">{L.name}</span>
-                </button>
+                </button></LayerMenu>
                 <div className={cn("flex items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-md:opacity-100", (on || L.hidden) && "opacity-100")}>
                   <Button variant="ghost" size="icon-xs" aria-label={`${L.hidden ? "Show" : "Hide"} ${L.name}`} onClick={() => E.toggleHidden(L)}>{L.hidden ? <EyeOff /> : <Eye />}</Button>
                   <Button variant="ghost" size="icon-xs" aria-label={`Move ${L.name} up`} onClick={() => E.moveLayer(L, 1)}><ChevronUp /></Button>

@@ -298,6 +298,7 @@ const onDown = (e) => {
   if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
   if (!drag) {
     const L = hit(px, py);
+    if (e.button === 2) return L && !selected().includes(L) && select(L.id); // right-click: pick what's under it, keep a selection it's part of (the menu does the rest)
     if (e.shiftKey) return L && select(L.id, true); // Shift-click: add or take away
     if (!L || !selected().includes(L)) select(L?.id ?? null);
     if (L) drag = { k: "move", L, all: selected().filter((x) => !selected().some((y) => y !== x && within(x, y.id))).map((x) => ({ L: x, X: at(x, "x", T), Y: at(x, "y", T), inv: invert(moveFrame(x)) })) }; // all of them, once each
