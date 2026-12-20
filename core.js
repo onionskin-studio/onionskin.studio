@@ -97,7 +97,7 @@ export function mainsOf(doc) {
     const under = (L) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === M.id) return true; return false; };
     const bx = M.x, by = M.y, shift = (ks, b) => ks?.map((k) => ({ ...k, value: k.value - b }));
     const layers = doc.layers.filter(under).map((L) => L === M ? { ...structuredClone(L), x: 0, y: 0, parent: "", component: undefined, keys: { ...structuredClone(L.keys), ...(L.keys.x && { x: shift(L.keys.x, bx) }), ...(L.keys.y && { y: shift(L.keys.y, by) }) } } : structuredClone(L));
-    for (const L of layers) delete L.component;
+    for (const L of layers) if (L.type !== "instance") delete L.component; // a part's own main marker goes; a copy inside keeps which component it is
     out[M.component] = { name: M.name, w: M.type === "text" ? 0 : M.w, h: M.type === "text" ? 0 : M.h, layers };
   }
   return out;
