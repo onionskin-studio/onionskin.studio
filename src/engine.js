@@ -993,7 +993,7 @@ function loadBar() {
   window.anymcp = Object.assign(window.anymcp || {}, { token: async () => (await sb.auth.getSession()).data.session?.access_token ?? null });
   if (document.querySelector("script[data-anymcp]")) return window.anymcp.refresh?.();
   const s = Object.assign(document.createElement("script"), { src: "https://anymcp.chat/bar.js?v=2", defer: true });
-  Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique", logo: "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%228%22 fill=%22%237b4bd622%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%225%22 fill=%22%237b4bd6%22/%3E%3C/svg%3E" });
+  Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique", logo: "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-96 -96 192 192%22%3E%3Ccircle r=%2296%22 fill=%22%23ebe3fb%22/%3E%3Ccircle cx=%22-11%22 cy=%2219.1%22 r=%2274%22 fill=%22%23cdbbf2%22/%3E%3Ccircle cx=%22-23%22 cy=%2239.8%22 r=%2250%22 fill=%22%23a888e6%22/%3E%3Ccircle cx=%22-35%22 cy=%2260.6%22 r=%2226%22 fill=%22%237b4bd6%22/%3E%3C/svg%3E" });
   document.body.append(s);
   sb.rpc("agent_on").then(({ data }) => agentOn === null && ((agentOn = !!data), notify())); // known before the bar loads; the bar's own status wins
 }
