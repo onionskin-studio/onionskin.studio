@@ -171,7 +171,7 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   angle: { type: "number" },
   gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
   blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" },
-  component: { type: "string" }, start: { type: "number" }, fixed: { type: "boolean" }, clip: { type: "boolean" }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
+  component: { type: "string" }, start: { type: "number" }, fixed: { type: "boolean" }, clip: { type: "boolean" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });

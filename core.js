@@ -70,7 +70,7 @@ function cleanLayers(list, max) {
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
-        hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
+        hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(num(L.lens, 1) > 1 && ["rect", "ellipse", "path"].includes(L.type) && { lens: clamp(L.lens, 1, 8) }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
           weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
@@ -232,11 +232,14 @@ function layerSvg(doc, L, t, i, sid) {
 }
 const clipD = (doc, A, t) => outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A));
 const shapeAt = (doc, L, t) => outline(doc, L, t) ?? (L.type === "path" ? at(L, "d", t) : ["rect", "ellipse"].includes(L.type) ? shapeD(L) : null);
+// A lens (lens: ×N on a shape) shows everything drawn before it, enlarged N times about its centre and cropped to its shape: that is the group u<i>, used again.
+const lensT = (doc, L, t) => { const m = matrix(doc, L, t), N = L.lens; return `matrix(${N},0,0,${N},${+(m[4] * (1 - N)).toFixed(3)},${+(m[5] * (1 - N)).toFixed(3)})`; };
+const lensSvg = (doc, L, t, i, under) => `<g id="u${i}">${under}</g><defs><clipPath id="lc${i}"><path id="lc${i}p" transform="matrix(${matrix(doc, L, t).join(" ")})" d="${clipD(doc, L, t)}"/></clipPath></defs><g clip-path="url(#lc${i})"><use id="lu${i}" href="#u${i}" transform="${lensT(doc, L, t)}"/></g>`;
 // A frame as SVG (the MCP renders it to PNG for the agent; exports use it too). Text is outlines, so no fonts are needed to view it.
 export function frameSvg(doc, t, bg = true) {
   doc = expand(doc);
   let out = bg ? `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>` : "";
-  order(doc, t).forEach((L, i) => (out += layerSvg(doc, L, t, i)));
+  order(doc, t).forEach((L, i) => (out = (L.lens > 1 ? lensSvg(doc, L, t, i, out) : out) + layerSvg(doc, L, t, i)));
   return out;
 }
 // Ids made unique to one embed (two animations on a page don't share a gradient or a clip)
@@ -264,6 +267,13 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
   };
   list.forEach((L, i) => {
     const on = drawn.map((o) => o.has(L)), cl = clippers(doc, L);
+    if (L.lens > 1) {
+      body = lensSvg(doc, L, 0, i, body);
+      const LT = ts.map((t) => lensT(doc, L, t)), LM = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`);
+      if (LT.some((v) => v !== LT[0])) { const k = keep(LT); css += `@keyframes ${id}-l${i}{${LT.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lu${i}{transform-origin:0 0;animation:${id}-l${i} ${dur}s linear ${run}}`; }
+      if (LM.some((v) => v !== LM[0])) { const k = keep(LM); css += `@keyframes ${id}-lc${i}{${LM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lc${i}p{transform-origin:0 0;animation:${id}-lc${i} ${dur}s linear ${run}}`; }
+      animD(`lc${i}p`, ts.map((t) => clipD(doc, L, t)));
+    }
     body += layerSvg(doc, L, 0, i, `s${i}`);
     const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t));
     const vary = [M, O, F].map((a) => a.some((v) => v !== a[0]));

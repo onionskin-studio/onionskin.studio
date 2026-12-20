@@ -54,7 +54,17 @@ function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
   const D = expand(g.canvas === cv ? ED() : doc); // instances drawn as their component's layers
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h); // instances drawn as their component's layers
-  for (const L of order(D, t)) {
+  const list = order(D, t);
+  list.forEach((L, k) => {
+    if (L.lens > 1) { // the lens: what's drawn before it again, enlarged about its centre and cropped to it
+      const m = matrix(D, L, t), N = L.lens, b = g.getTransform();
+      g.save(), g.transform(...m), g.clip(shape(L, t, D)), g.setTransform(b), g.translate(m[4], m[5]), g.scale(N, N), g.translate(-m[4], -m[5]);
+      if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h);
+      list.slice(0, k).forEach(one), g.restore();
+    }
+    one(L);
+  });
+  function one(L) {
     g.save();
     for (const A of clippers(D, L)) { const b = g.getTransform(); g.transform(...matrix(D, A, t)), g.clip(shape(A, t, D)), g.setTransform(b); } // Clip content: cropped to the shapes it's attached to
     const m = matrix(D, L, t);
@@ -543,7 +553,7 @@ export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "sele
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(ED(), L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(ED(), P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
