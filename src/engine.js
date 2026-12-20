@@ -543,7 +543,7 @@ function loadBar() {
   window.anymcp = Object.assign(window.anymcp || {}, { token: async () => (await sb.auth.getSession()).data.session?.access_token ?? null });
   if (document.querySelector("script[data-anymcp]")) return window.anymcp.refresh?.();
   const s = Object.assign(document.createElement("script"), { src: "https://anymcp.chat/bar.js?v=2", defer: true });
-  Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique" });
+  Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique", logo: "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%228%22 fill=%22%237b4bd622%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%225%22 fill=%22%237b4bd6%22/%3E%3C/svg%3E" });
   document.body.append(s);
 }
 async function turnOn() { // a fresh token for the agent's calls to /mcp (making one revokes the old)
