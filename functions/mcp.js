@@ -256,15 +256,19 @@ const TOOLS = [
 ];
 
 // ---- JSON-RPC ----
-const reply = (id, body, status = 200) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json" } });
+const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
+// No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
+const signIn = (request, id) => reply(id, { error: { code: -32001, message: "Unauthorized: sign in to Onionskin" } }, 401,
+  { "www-authenticate": `Bearer resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource"` });
 export async function onRequestPost({ request, env }) {
   let msg;
   try { msg = await request.json(); } catch { return reply(null, { error: { code: -32700, message: "Parse error" } }, 400); }
   if (msg?.id === undefined || msg.id === null) return new Response(null, { status: 202 }); // a notification
+  if (!request.headers.get("authorization")) return signIn(request, msg.id);
   if (msg.method === "initialize") return reply(msg.id, { result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "onionskin", version: "1" }, instructions: INSTRUCTIONS } });
   if (msg.method === "ping") return reply(msg.id, { result: {} });
   const uid = await userOf(request, env).catch(() => null);
-  if (!uid) return reply(msg.id, { error: { code: -32001, message: "Unauthorized: sign in on onionskin.studio and turn the agent on again" } }, 401);
+  if (!uid) return signIn(request, msg.id);
   if (msg.method === "tools/list") return reply(msg.id, { result: { tools: TOOLS.map(({ run, ...t }) => t) } });
   if (msg.method !== "tools/call") return reply(msg.id, { error: { code: -32601, message: "Method not found" } });
   const tool = TOOLS.find((t) => t.name === msg.params?.name);

@@ -8,5 +8,5 @@ const at = (p) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": at("./src") } },
-  build: { rollupOptions: { input: { index: at("./index.html"), app: at("./app.html"), login: at("./login.html"), telegram: at("./-/telegram/index.html") } } },
+  build: { rollupOptions: { input: { index: at("./index.html"), app: at("./app.html"), login: at("./login.html"), telegram: at("./-/telegram/index.html"), oauth: at("./-/oauth/index.html") } } },
 });

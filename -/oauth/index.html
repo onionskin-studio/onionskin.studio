@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect an app · onionskin.studio</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/site.css?v=1">
+</head>
+<body>
+<main class="auth">
+  <div class="card">
+    <a class="brand" href="/">onionskin<span>.studio</span></a>
+    <h1 id="title">Connecting…</h1>
+    <p id="msg" role="status"></p>
+    <div id="ask" hidden>
+      <button class="btn primary" id="allow" type="button">Allow</button>
+      <button class="btn" id="deny" type="button">Cancel</button>
+    </div>
+  </div>
+</main>
+<script type="module">
+// OAuth consent for /mcp (functions/oauth/[action].js): an MCP app such as Claude asks to use this user's scenes.
+import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
+const $ = (id) => document.getElementById(id);
+const say = (title, msg) => (($("title").textContent = title), ($("msg").textContent = msg));
+const q = Object.fromEntries(new URLSearchParams(location.search));
+let app = null;
+try { app = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(q.client_id.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))); } catch {}
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
+const { data: { session } } = await sb.auth.getSession();
+if (!app || !Array.isArray(app.r) || !app.r.includes(q.redirect_uri) || q.response_type !== "code")
+  say("Couldn't connect", "This link isn't a valid connection request. Start connecting again from your app.");
+else if (!session) location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+else {
+  say(`Connect ${app.n}?`, `${app.n} (${new URL(q.redirect_uri).host}) will be able to read, edit and delete the scenes in your Onionskin account, ${session.user.email}. Only allow apps you trust.`);
+  $("ask").hidden = false;
+  $("deny").onclick = () => {
+    const to = new URL(q.redirect_uri);
+    to.searchParams.set("error", "access_denied");
+    if (q.state) to.searchParams.set("state", q.state);
+    location.href = to.href;
+  };
+  $("allow").onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const r = await fetch("/oauth/approve", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(q) });
+    const j = await r.json().catch(() => ({}));
+    if (j.redirect) ($("ask").hidden = true), say("Connected", `Taking you back to ${app.n}…`), (location.href = j.redirect);
+    else say("Couldn't connect", j.error_description ?? "Something went wrong. Try again."), (btn.disabled = false);
+  };
+}
+</script>
+</body>
+</html>
