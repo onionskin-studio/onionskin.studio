@@ -70,7 +70,7 @@ function cleanLayers(list, max) {
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
-        hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
+        hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
           weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
@@ -149,9 +149,19 @@ function world(doc, L, t, depth = 0) {
 }
 // How see-through it is: its own opacity times its parents' (fading a card fades its label, as in CSS and Figma).
 export function alpha(doc, L, t) { let a = 1; for (let p = L, n = 0; p && n < 20; p = p.parent && doc.layers.find((x) => x.id === p.parent), n++) a *= clamp(at(p, "opacity", t), 0, 1); return a; }
-const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden);
+// The page's camera is the one attached to nothing; a camera attached to a layer (a clipping card, a component's main) is that layer's own:
+// it moves only what else is attached there, looking at its point with the layer's centre as the middle of its shot (a shot inside a card)
+const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden && !L.parent);
+const parentOf = (doc, L) => L.parent && doc.layers.find((p) => p.id === L.parent);
 function view(doc, L, t) { // the layer in the camera's view: the camera orbits about the point it looks at, which lands mid-canvas
-  const C = !doc.flat && camera(doc), m = world(doc, L, t); // flat: the whole page of a scrolling frame, as laid out (no camera)
+  const C = !doc.flat && camera(doc); // flat: the whole page of a scrolling frame, as laid out (no page camera)
+  let m = world(doc, L, t);
+  if (L.type !== "camera") for (let A = parentOf(doc, L), n = 0; A && n < 20; A = parentOf(doc, A), n++) {
+    const K = doc.layers.find((k) => k.type === "camera" && !k.hidden && k.parent === A.id);
+    if (!K) continue;
+    const a = world(doc, A, t), k = world(doc, K, t), s = at(K, "scale", t);
+    m = chain(T3(a[9], a[10], a[11]), S3(s, s), R3("z", -at(K, "rotation", t)), T3(-k[9], -k[10], -k[11]), m);
+  }
   let top = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === top.parent)); n++) top = P;
   // fixed: it ignores the camera (a caption or wordmark over a moving scene)
   return !C || top.fixed ? m : chain(T3(doc.w / 2, doc.h / 2, at(C, "z", t) ?? 0), S3(at(C, "scale", t), at(C, "scale", t)), R3("z", -at(C, "rotation", t)), R3("x", -(at(C, "rx", t) ?? 0)), R3("y", -(at(C, "ry", t) ?? 0)), T3(-at(C, "x", t), -at(C, "y", t), 0), m);
@@ -198,10 +208,14 @@ export function grad(L) {
 
 // A frame as SVG (the MCP renders it to PNG for the agent). Text is set in Inter Bold, the font the server bundles.
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+// The shapes with Clip content above a layer: what crops it (outermost last)
+export function clippers(doc, L) { const out = []; for (let A = parentOf(doc, L), n = 0; A && n < 20; A = parentOf(doc, A), n++) if (A.clip) out.push(A); return out; }
 export function frameSvg(doc, t) {
   doc = expand(doc);
   let out = `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`;
   order(doc, t).forEach((L, i) => {
+    const cl = clippers(doc, L).map((A, j) => `<clipPath id="k${i}_${j}"><path transform="matrix(${matrix(doc, A, t).join(" ")})" d="${outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A))}"/></clipPath>`);
+    if (cl.length) out += `<defs>${cl.join("")}</defs>` + cl.map((_, j) => `<g clip-path="url(#k${i}_${j})">`).join("");
     const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
     let defs = "", paint = L.fillType === "none" ? "none" : f;
     if (L.type !== "text" && (L.fillType === "linear" || L.fillType === "radial")) {
@@ -216,7 +230,7 @@ export function frameSvg(doc, t) {
       : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
       : L.type === "path" ? `<path d="${esc(at(L, "d", t))}" ${fa}/>`
       : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
-      : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>";
+      : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>" + "</g>".repeat(cl.length);
   });
   return out;
 }

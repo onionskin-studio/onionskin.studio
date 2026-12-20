@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -56,6 +56,7 @@ function draw(g, t, s = 1, ghost) {
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h); // instances drawn as their component's layers
   for (const L of order(D, t)) {
     g.save();
+    for (const A of clippers(D, L)) { const b = g.getTransform(); g.transform(...matrix(D, A, t)), g.clip(shape(A, t, D)), g.setTransform(b); } // Clip content: cropped to the shapes it's attached to
     const m = matrix(D, L, t);
     g.transform(...m);
     g.globalAlpha = alpha(D, L, t) * (ghost ?? 1);
@@ -116,7 +117,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
   return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28 * K, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
 }
 function screenBox() { // the screen over the page: where the Scroll camera is at the playhead, the rest dimmed
-  const C = doc.layers.find((L) => L.type === "camera" && !L.hidden), y = C ? at(C, "y", T) - doc.h / 2 : 0;
+  const C = doc.layers.find((L) => L.type === "camera" && !L.hidden && !L.parent), y = C ? at(C, "y", T) - doc.h / 2 : 0;
   g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.fillStyle = "#1a1a1a14");
   g.fillRect(0, 0, doc.w, Math.max(0, y)), g.fillRect(0, y + doc.h, doc.w, Math.max(0, doc.ch - y - doc.h));
   (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 2 * K), g.strokeRect(0, y, doc.w, doc.h);
@@ -211,7 +212,10 @@ function add(L) {
   snap(), (L.name = `${L.name[0].toUpperCase() + L.name.slice(1)} ${doc.layers.filter((l) => l.type === L.type).length + 1}`);
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
 }
-export const addCamera = () => { const C = doc.layers.find((L) => L.type === "camera"); C ? select(C.id) : add(layer("camera", { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 })); };
+export const addCamera = () => { // the page's camera; with a clipping shape or a group selected, that layer's own (its shot moves only what's attached to it)
+  const S = cur(), own = S && (S.clip || S.type === "group"), C = doc.layers.find((L) => L.type === "camera" && L.parent === (own ? S.id : ""));
+  C ? select(C.id) : add(layer("camera", own ? { parent: S.id, x: 0, y: 0, w: 0, h: 0 } : { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 }));
+};
 export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
 export { FAMILIES, WEIGHTS, ALIGNS, layoutText, weightsOf };
 // ---- components ----
@@ -533,13 +537,13 @@ export const componentFromSelection = () => { const L = more.length ? group() : 
 
 // ---- inspector ----
 export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance", "group"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
-  nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera"), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+  nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera" && !x.parent), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(ED(), L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(ED(), P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
@@ -565,7 +569,7 @@ export const setFrame = (k, v) => { // the frame panel: w, h (100–2000 px), ba
     snap("ch");
     if (!(v > doc.h)) return delete doc.ch, (doc = clean(doc)), changed();
     doc.ch = Math.round(clamp(v, doc.h + 1, 20000));
-    const S = doc.layers.find((L) => L.type === "camera"), ks = S?.name === "Scroll" && S.keys.y;
+    const S = doc.layers.find((L) => L.type === "camera" && !L.parent), ks = S?.name === "Scroll" && S.keys.y;
     if (ks?.length === 2) ks[1].value = doc.ch - doc.h / 2; // still the scroll it started with: to the new bottom
     if (!S) doc.layers.push(layer("camera", { name: "Scroll", x: doc.w / 2, y: doc.h / 2, w: 0, h: 0, keys: { y: [{ t: 0, value: doc.h / 2, ease: "ease-in-out" }, { t: doc.duration, value: doc.ch - doc.h / 2, ease: "ease-in-out" }] } }));
     return (doc = clean(doc)), changed(); // in its saved form, so the save coming back isn't taken for someone else's edit
