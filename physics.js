@@ -1,6 +1,6 @@
 // Physics as a motion generator: simulate a move, then bake it into ordinary keyframes (editable, critiqued, exported like any other).
 // Shared by the editor and the agent's MCP tools, like core.js. Units: px, seconds, degrees.
-import { at, matrix, clamp } from "./core.js";
+import { at, matrix, clamp, box } from "./core.js";
 
 const FPS = 60, G = 2000; // px/s²: a fall across a 400 px canvas takes about 0.6 s, which reads as real
 export const SIMS = {
@@ -53,6 +53,14 @@ export function simulate(doc, id, kind, o = {}) {
   if (kind === "follow") {
     const P = doc.layers.find((x) => x.id === L.parent);
     if (!P) throw new Error("follow needs the layer attached (parent) to what moves it");
+    const [bx0, by0, bx1, by1] = box(L, t0), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2; // the part's middle (a path can be drawn off its origin, like hair around a head)
+    if (!L.px && !L.py && Math.hypot(cx, cy) < 4) { // no joint set and nothing off-centre: hinge it on the side facing its parent's middle, where a part like an ear attaches
+      if (L.keys.rotation?.length || L.rotation) throw new Error("Set this layer's pivot (px/py) at the joint where it attaches first");
+      const n = Math.hypot(L.x, L.y);
+      if (n < 1) throw new Error("Set this layer's pivot (px/py) at the joint where it attaches first");
+      const dx = -L.x / n, dy = -L.y / n, k = 0.85 / Math.max(Math.abs(dx) / ((bx1 - bx0) / 2 || 1), Math.abs(dy) / ((by1 - by0) / 2 || 1), 1e-6);
+      (L.px = +(dx * k).toFixed(1)), (L.py = +(dy * k).toFixed(1));
+    }
     const f = o.stiffness ?? 2.5, z = o.damping ?? 0.22, w = 2 * Math.PI * f, k = w * w, c = 2 * z * w;
     const pivotAt = (t) => { const m = matrix(doc, P, t), u = at(L, "x", t) + (L.px ?? 0), v = at(L, "y", t) + (L.py ?? 0); return [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5], Math.atan2(m[1], m[0])]; };
     const loops = doc.loop ? 2 : 1, dt = 1 / FPS, base = ts.map((t) => at(L, "rotation", t)); // a loop runs twice, keeping the settled second pass
@@ -62,7 +70,7 @@ export function simulate(doc, id, kind, o = {}) {
       for (const t of ts) {
         const [a0, a1, a2] = [t - dt, t, t + dt].map((s) => pivotAt(doc.loop ? ((s % D) + D) % D : clamp(s, 0, D)));
         const ax = (a2[0] - 2 * a1[0] + a0[0]) / (dt * dt), ay = (a2[1] - 2 * a1[1] + a0[1]) / (dt * dt), alpha = (a2[2] - 2 * a1[2] + a0[2]) / (dt * dt);
-        const ang = a1[2] + ((at(L, "rotation", t) + th) * Math.PI) / 180, rx = -(L.px ?? 0), ry = -(L.py ?? 0); // pivot → the part's middle, in the world
+        const ang = a1[2] + ((at(L, "rotation", t) + th) * Math.PI) / 180, rx = cx - (L.px ?? 0), ry = cy - (L.py ?? 0); // pivot → the part's middle, in the world
         const wx = rx * Math.cos(ang) - ry * Math.sin(ang), wy = rx * Math.sin(ang) + ry * Math.cos(ang), r2 = Math.max(100, wx * wx + wy * wy);
         const acc = -k * th - c * om + gain * ((-(wx * ay - wy * ax) / r2 - alpha) * 180) / Math.PI; // inertia: it stays put as its joint is pushed or turned
         (om += acc * dt), (th = clamp(th + om * dt, -70, 70)), out.push([t, th]);
