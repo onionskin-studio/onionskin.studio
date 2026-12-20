@@ -66,7 +66,7 @@ async function device() {
     $("allow").onclick = async (e) => {
       e.currentTarget.disabled = true;
       const k = await post({ user_code: j.user_code });
-      ($("ask").hidden = true), k.client ? say("Connected", `${k.client} is signed in and will carry on in a few seconds. You can close this tab.`) : say("Couldn't connect", k.error_description ?? "Try again.");
+      ($("ask").hidden = true), k.client ? (say("Connected", `${k.client} is signed in and will carry on in a few seconds. You can close this tab.`), setTimeout(() => window.close(), 1500)) : say("Couldn't connect", k.error_description ?? "Try again.");
     };
   };
   const form = () => {
