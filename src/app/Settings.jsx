@@ -64,6 +64,19 @@ export function Settings({ s }) {
           </section>
 
           <section className="border-t py-4">
+            <H>Published links</H>
+            {s.scenes.some((r) => r.share) ? <ul className="divide-y rounded-md border">
+              {s.scenes.filter((r) => r.share).map((r) => (
+                <li key={r.id} className="flex items-center gap-1 py-1 pl-3 pr-1 text-sm">
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <Button variant="ghost" size="icon-sm" aria-label={`Copy the link to ${r.name}`} onClick={() => navigator.clipboard.writeText(E.shareUrl(r)).then(() => toast("Copied"))}><Copy /></Button>
+                  <Button variant="ghost" size="sm" onClick={() => E.unpublish(r.id)}>Unpublish</Button>
+                </li>
+              ))}
+            </ul> : <p className="text-xs text-muted-foreground">None. Share → Publish in the studio makes a link anyone can watch; unpublish it here or there.</p>}
+          </section>
+
+          <section className="border-t py-4">
             <Button variant="ghost" size="sm" className="-ml-2" onClick={E.signOut}><LogOut /> Sign out</Button>
           </section>
         </div>

@@ -327,10 +327,13 @@ const TOOLS = [
     } },
   { name: "export_css", description: "The scene's motion as CSS (@keyframes and animation per layer, with each segment's easing), for the user to build it with: give it to them in a code block.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => { const row = await load(env, uid, a.scene); return text(toCss(row.doc, row.name)); } },
-  { name: "share_link", description: "A link that opens a copy of the scene in anyone's editor.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+  { name: "share_link", description: "Publish the scene: a link anyone can watch (no account), always playing its latest version. unpublish: true takes the link down (it stops working). The user can also do both from Share in the editor.", inputSchema: obj({ scene: SCENE, unpublish: { type: "boolean" } }),
     run: async (a, { env, uid, origin }) => {
-      const { doc } = await load(env, uid, a.scene), z = new Uint8Array(await new Response(new Blob([JSON.stringify(doc)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
-      return text(`${origin}/#d=${b64(z).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`);
+      const row = await load(env, uid, a.scene), [{ share } = {}] = await db(env, `scenes?id=eq.${row.id}&select=share`);
+      if (a.unpublish) return await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: null }) }), text(share ? "Unpublished: the link no longer works." : "It wasn't published.");
+      const slug = share ?? [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+      if (!share) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: slug }) });
+      return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished)`);
     } },
   { name: "delete_scene", description: "Delete a scene for good.", inputSchema: obj({ scene: { type: "string" } }, ["scene"]), annotations: { destructiveHint: true },
     run: async (a, { env, uid }) => {

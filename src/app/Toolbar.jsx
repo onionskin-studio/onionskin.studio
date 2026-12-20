@@ -17,7 +17,7 @@ export function Toolbar({ s }) {
   const me = s.user && <>
               <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={E.openSettings}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
   </>;
-  const studio = s.user && !s.home;
+  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId);
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
       <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All scenes" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
@@ -76,7 +76,14 @@ export function Toolbar({ s }) {
                 {Object.entries(E.EXAMPLES).map(([k, x]) => <DropdownMenuItem key={k} onSelect={() => E.newDoc(k)}>{x.name}</DropdownMenuItem>)}
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="outline" size="sm" onClick={E.copyShare}><Link2 /> <span className="max-sm:sr-only">Share</span></Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Link2 /> <span className="max-sm:sr-only">Share</span>{scene?.share && <span aria-label="(published)" className="size-1.5 rounded-full bg-primary" />}</Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{scene?.share ? "Published: anyone with the link can watch the latest version." : "Publish a link anyone can watch, no account needed. It always plays the latest version, and you can unpublish it any time."}</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => E.publish()}>{scene?.share ? "Copy link" : "Publish and copy link"}</DropdownMenuItem>
+                {scene?.share && <DropdownMenuItem variant="destructive" onSelect={() => E.unpublish()}>Unpublish</DropdownMenuItem>}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button size="sm"><Download /> <span className="max-sm:sr-only">Export</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">

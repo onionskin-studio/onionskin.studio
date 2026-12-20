@@ -490,15 +490,32 @@ export const exportVideo = async () => {
   download(new Blob(chunks, { type }), `onionskin.${type.includes("mp4") ? "mp4" : "webm"}`);
 };
 const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
-export const copyShare = async () => {
-  const z = new Uint8Array(await new Response(new Blob([JSON.stringify(doc)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
-  const url = `${location.origin}${location.pathname}#d=${b64url(z)}`;
-  try { await navigator.clipboard.writeText(url), toast(url.length > 60000 ? "Link copied (it's long: images make links big)" : "Share link copied"); }
-  catch { prompt("Copy this link", url); }
+export const shareUrl = (r) => `${location.origin}/s/${r.share}`;
+const copy = async (url, msg) => { try { await navigator.clipboard.writeText(url), toast(msg); } catch { prompt("Copy this link", url); } };
+export const publish = async (id = sceneId) => { // a link that plays this scene's latest version, until unpublished
+  const r = scenes.find((x) => x.id === id);
+  if (r?.share) return copy(shareUrl(r), "Link copied");
+  const share = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  const { error } = await sb.from("scenes").update({ share }).eq("id", id);
+  if (error) return toast(error.message);
+  await listScenes(), copy(shareUrl({ share }), "Published: link copied. It always plays the latest version.");
 };
-const shareHash = location.hash.startsWith("#d=") ? location.hash : sessionStorage.getItem("remix") ?? ""; // a share link, or one being remixed after signing up
+export const unpublish = async (id = sceneId) => {
+  const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
+  error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));
+};
+const shareHash = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+$/.test(location.pathname) ? location.pathname : sessionStorage.getItem("remix") ?? ""; // a share link (/s/<id>, or an old #d= snapshot), or one being remixed after signing up
 sessionStorage.removeItem("remix");
+let mineShared = null; // your own /s/ link: opens the scene itself
 async function fromLink() {
+  const slug = /^\/s\/([a-z0-9]+)$/.exec(shareHash)?.[1];
+  if (slug) {
+    const { data } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
+    if (!d) return (doc = { ...demo(), layers: [] }), rebuild(), toast("This animation isn't shared anymore"), false;
+    if (r.id) return (mineShared = r.id), false;
+    snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild();
+    return true;
+  }
   const m = /#d=([\w-]+)/.exec(shareHash);
   if (!m) return false;
   try {
@@ -540,7 +557,7 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   if (touch) await sb.from("scenes").update({ updated_at: new Date().toISOString() }).eq("id", id); // the agent works on the most recent scene
 }
 async function listScenes() {
-  const { data } = await sb.from("scenes").select("id,name,updated_at").order("updated_at", { ascending: false });
+  const { data } = await sb.from("scenes").select("id,name,updated_at,share").order("updated_at", { ascending: false });
   return (scenes = data ?? []), notify(), scenes;
 }
 async function signedIn(session) {
@@ -553,7 +570,7 @@ async function signedIn(session) {
   const created = !list.length || shared;
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
-  const want = new URLSearchParams(location.search).get("s"), id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
+  const want = new URLSearchParams(location.search).get("s") ?? mineShared, id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
   if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), listScenes();
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   subscribe_(), loadBar();
