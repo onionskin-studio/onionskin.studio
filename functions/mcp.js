@@ -194,6 +194,11 @@ const TOOLS = [
     inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a page of it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
     run: async (a, { env, uid }) => {
       const d = a.example ? EXAMPLES[a.example].doc() : a.demo ? demo() : { ...demo(), layers: [] };
+      if (a.file) { // a new page starts with the file's components
+        const sib = await db(env, `scenes?file_id=eq.${encodeURIComponent(a.file)}&user_id=eq.${uid}&select=doc`).catch(() => []);
+        const c = Object.assign({}, ...sib.map((r) => r.doc?.components ?? {}));
+        if (Object.keys(c).length) d.components = c;
+      }
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d, ...(a.file && { file_id: a.file }) }) }); // no file: the database makes one
       return text({ created: row.id, name: row.name, file: row.file_id });
     } },
