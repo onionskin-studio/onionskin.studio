@@ -484,7 +484,7 @@ const TOOLS = [
         }
         if (worst) out.pops.push({ layer: name, at: worst.t, jumpPx: worst.px });
         if (fast > 80) out.fast.push({ layer: name, pxPerFrameAt30fps: Math.round(fast) });
-        const cut = ts.find((t, k) => S[k].o > 0.05 && S[k].c.some(([x, y]) => x < -1 || y < -1 || x > d0.w + 1 || y > d0.h + 1) && S[k].c.some(([x, y]) => x > 0 && y > 0 && x < d0.w && y < d0.h));
+        const cut = d0.ch > d0.h ? undefined : ts.find((t, k) => S[k].o > 0.05 && S[k].c.some(([x, y]) => x < -1 || y < -1 || x > d0.w + 1 || y > d0.h + 1) && S[k].c.some(([x, y]) => x > 0 && y > 0 && x < d0.w && y < d0.h));
         if (cut !== undefined) out.cutOff.push({ layer: name, from: r1(cut) });
       }
       const sum = Object.entries(out).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k}`).join(", ");
