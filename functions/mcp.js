@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, mainsOf, expand, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -23,16 +23,19 @@ const b64 = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s +=
 // Fonts: the same files the editor uses (the site's own /fonts, or a user's in Storage), laid out by fonts.js into outlines.
 let ASSETS = null;
 const getFont = (u) => (/^https:/.test(u) ? fetch(u) : ASSETS.fetch(new Request(new URL(u, "https://onionskin.studio")))).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
+// A layer to focus on (a component, group or any part): its box on the canvas over these times, or an error naming the layers.
+const focusOf = async (doc, id, times) => { if (!id) return null; await loadFonts(expand(doc), getFont); const L = doc.layers.find((x) => x.id === id) ?? (() => { throw new Error(`No layer "${id}"`); })(); const b = boundsOf(doc, id, times); if (!b) throw new Error(`${L.name} draws nothing to look at`); return { L, b }; };
 const fontNote = (doc) => { const f = fontIssues(expand(doc)); return f.length ? text(`Text not drawn as set: ${f.join("; ")}.`) : []; };
-async function filmstrip(doc, times, cellW) {
+async function filmstrip(doc, times, cellW, crop) { // crop: [x0, y0, x1, y1], to show one part of the frame
   await loadFonts(expand(doc), getFont);
-  if (doc.h > doc.w) cellW = Math.round(cellW * Math.max(0.5, doc.w / doc.h)); // a phone screen: narrower cells, so the picture stays small
-  const s = cellW / doc.w, ch = Math.round(doc.h * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
+  const [vx, vy, vw, vh] = crop ? [crop[0], crop[1], crop[2] - crop[0], crop[3] - crop[1]] : [0, 0, doc.w, doc.h];
+  if (vh > vw) cellW = Math.round(cellW * Math.max(0.5, vw / vh)); // a tall view (a phone screen): narrower cells, so the picture stays small
+  const s = cellW / vw, ch = Math.round(vh * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
   let body = "";
   times.forEach((t, i) => {
     const x = (i % cols) * (cellW + gap), y = Math.floor(i / cols) * (ch + lab + gap);
     body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${i + 1} · t=${t.toFixed(2)}s</text>`;
-    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="0 0 ${doc.w} ${doc.h}">${frameSvg(doc, t)}</svg>`;
+    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="${vx} ${vy} ${vw} ${vh}">${frameSvg(doc, t)}</svg>`;
   });
   const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
@@ -129,19 +132,20 @@ const CRIT = {
 async function critRound(kind, a, { env, uid }) {
   const row = await load(env, uid, a.scene), ui = !!row.doc.ui, C = CRIT[ui ? `ui_${kind}` : kind];
   const all = row.crit ?? {}, prev = (kind === "design" ? all.design : all) ?? {};
-  const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc))));
+  const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc) + (a.layer ?? "")))); // a critique of one part is its own round
   const fresh = !prev.n || Date.now() - (prev.at ?? 0) > 20 * 60e3; // a new session of critique after 20 idle minutes (the user's own edits reset it too)
   if (!fresh && prev.hash === hash) throw new Error(`Nothing has changed since round ${prev.n}: act on that critique first (every fix it called for, each checked), then critique again.`);
   const n = fresh ? 1 : prev.n + 1, me = { n, hash, at: Date.now() };
   await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: kind === "design" ? { ...all, design: me } : { ...me, design: all.design } }) });
   const lens = C.lenses[Math.min(n, C.lenses.length) - 1], next = n < 3 ? `At least ${3 - n} more round${n === 2 ? "" : "s"} to go.` : "Stop when nothing would make it better.";
-  const d = row.doc, img = kind === "design" ? await filmstrip(d, [clamp(+a.at || 0, 0, d.duration)], 640) : await filmstrip(d, evenly(d, 8), 320);
+  const d = row.doc, times = kind === "design" ? [clamp(+a.at || 0, 0, d.duration)] : evenly(d, 8), F = await focusOf(d, a.layer, times);
+  const img = await filmstrip(d, times, kind === "design" ? 640 : 320, F?.b), focus = F ? `Focus: only "${F.L.name}" and what's attached to it; the picture is cropped to it (what's around it is context). Judge it as a part of the whole, and keep your fixes to it.\n\n` : "";
   // Judge against a target, not in a vacuum: the scene's reference, or for a drawing with none, the house style.
   const ref = /^data:(image\/[\w+]+);base64,(.+)$/.exec((await db(env, `scenes?id=eq.${row.id}&select=ref`))[0]?.ref ?? "");
   const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" && !ui ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
   const vs = ref ? `The first picture is the target (the scene's reference), the second the work. First list what's different from the target, biggest first (proportions, shapes, colours, line, pose${kind === "design" ? "" : ", and how the motion would feel"}): those differences are what fail.`
     : ui ? "No reference is set: judge it as a wireframe for this screen size (flat greys, one accent at most), not against the house style." : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
-  return [...target, { type: "image", data: img, mimeType: "image/png" }, ...fontNote(d), ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
+  return [...target, { type: "image", data: img, mimeType: "image/png" }, ...fontNote(d), ...text(`${focus}${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
 
 // ---- the tools ----
@@ -185,10 +189,10 @@ const TOOLS = [
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
-    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" } }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" } }), annotations: RO,
     run: async (a, { env, uid }) => {
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
-      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
+      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320, (await focusOf(doc, a.layer, times))?.b), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
   { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
     inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a frame on its first page" }, page: { type: "string", description: "a page id (list_scenes): add the scene as a frame on it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
@@ -392,10 +396,10 @@ const TOOLS = [
       return brief(row, JSON.stringify(clean(d)) === JSON.stringify(row.doc) ? d : await save(env, row, d), { name: a.name || row.name, background: d.bg });
     } },
   { name: "critique_design", description: "Before any motion: a design critique round on the drawing. Returns this round's lens and a large still of the scene (at t=0, or `at`) to judge it on. Do at least 3 rounds, editing the drawing between them; refused if nothing changed since your last round.",
-    inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" } }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" }, layer: { type: "string", description: "critique just this part: a component, group or layer (with what's attached)" } }), annotations: RO,
     run: (a, ctx) => critRound("design", a, ctx) },
   { name: "critique", description: "A motion critique round, once the drawing has passed critique_design. Returns this round's lens and a filmstrip of the animation to judge it on. Do at least 3 rounds, fixing between them; refused if nothing changed since your last round.",
-    inputSchema: obj({ scene: SCENE }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, layer: { type: "string", description: "critique just this part's motion: a component, group or layer" } }), annotations: RO,
     run: (a, ctx) => critRound("motion", a, ctx) },
   { name: "undo", description: "Take back your last change to the scene (repeatable).", inputSchema: obj({ scene: SCENE }),
     run: async (a, { env, uid }) => {

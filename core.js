@@ -117,6 +117,16 @@ export function expand(doc) {
   return { ...doc, layers };
 }
 
+// Where a layer (with everything attached to it, through groups and instances) is on the canvas, over the given times: [x0, y0, x1, y1], padded, within the canvas.
+export function boundsOf(doc, id, times = [0], pad = 24) {
+  const D = expand(doc), xs = [], ys = [], inside = (K) => { for (let p = K, n = 0; p && n < 30; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
+  for (const t of times) for (const K of D.layers) if (!["group", "instance", "camera"].includes(K.type) && !K.hidden && inside(K)) {
+    const m = matrix(D, K, t), T = K.type === "text" && layoutText(D, K), [a, b, c, d] = box(K, t, T ? T.w : K.w, T ? T.h : K.h);
+    for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const x = m[0] * u + m[2] * v + m[4], y = m[1] * u + m[3] * v + m[5]; xs.push(x), ys.push(y); }
+  }
+  if (!xs.length) return null;
+  return [Math.max(0, Math.min(...xs) - pad), Math.max(0, Math.min(...ys) - pad), Math.min(doc.w, Math.max(...xs) + pad), Math.min(doc.h, Math.max(...ys) + pad)].map(Math.round);
+}
 export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
 
 // Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head), seen through the camera. [a b c d e f] like SVG matrix().

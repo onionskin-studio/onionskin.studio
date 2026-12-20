@@ -38,6 +38,7 @@ Order: block the main motion first (keys or apply_motion), then follow on the pa
 
   critique: `Critique is what Onionskin is for. Design comes before motion: after drawing (or when asked how it looks) run critique_design rounds, fixing between them, until every score is 8+; then animate. After animating, or when asked, run critique rounds.
 Each round returns the work as images and a different lens (describe and analyse, interpret, judge, then a studio crit): at least 3 rounds; act on each in full (every failing thing, each fix checked in the picture it returns, again or undo until it lands); start_over when it's beyond saving. Finally tell the user, briefly, the scores round by round and what you changed. They can undo any step in the editor.
+To critique one part (a component, a group, the nav, one card), pass layer: the picture is cropped to it and the round judges just that part; render_frames takes layer too. Use it for detail the whole frame is too small to show.
 Principles to reach for: slow in and slow out, arcs, anticipation, follow-through and overshoot, squash and stretch (sx/sy, keeping the volume), timing that gives weight, holds so a pose reads, staging with one clear focus, secondary action.`,
 
   style: `Work from reference, not memory. If the scene has a reference picture (set_reference, or one the user chose in the editor), you're working toward it; if the user describes a look, find a picture of it and set it. Otherwise use the house style:
