@@ -753,6 +753,10 @@ export const publish = async (id = sceneId) => { // a link that plays this scene
   if (error) return toast(error.message);
   await listScenes(), copy(shareUrl({ share }), "Published: link copied. It always plays the latest version.");
 };
+export const copyEmbed = () => { // HTML for any site: the published scene as a looping animated SVG, always the latest version; a still for people who turn off motion
+  const r = scenes.find((x) => x.id === sceneId), u = `${location.origin}/embed/${r.share}.svg`, alt = r.name.replace(/[&<"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  copy(`<picture><source srcset="${u}?still=0" media="(prefers-reduced-motion: reduce)"><img src="${u}" width="${doc.w}" height="${doc.h}" alt="${alt}" style="max-width:100%;height:auto"></picture>`, "Embed code copied: paste it into any web page");
+};
 export const unpublish = async (id = sceneId) => {
   const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
   error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));

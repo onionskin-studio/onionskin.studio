@@ -516,7 +516,7 @@ const TOOLS = [
       if (a.unpublish) return await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: null }) }), text(share ? "Unpublished: the link no longer works." : "It wasn't published.");
       const slug = share ?? [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
       if (!share) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: slug }) });
-      return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished)`);
+      return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished). To put it on a web page: <img src="${origin}/embed/${slug}.svg" alt="…"> (a looping animated SVG that follows edits; ?still=<s> gives one frame)`);
     } },
   { name: "send_feedback", description: "Send the Onionskin team feedback from the user: a bug, an idea, an answer to our news. Draft it in the user's words with what's needed to act on it (what they did, what happened, what they expected), show it to them, and only send it after their Yes. Never include anything they didn't approve.", inputSchema: obj({ text: { type: "string", maxLength: 5000 } }, ["text"]),
     run: async (a, { env, uid }) => {

@@ -94,6 +94,7 @@ export function Toolbar({ s }) {
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{scene?.share ? "Published: anyone with the link can watch the latest version." : "Publish a link anyone can watch, no account needed. It always plays the latest version, and you can unpublish it any time."}</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => E.publish()}>{scene?.share ? "Copy link" : "Publish and copy link"}</DropdownMenuItem>
+                {scene?.share && <DropdownMenuItem onSelect={() => E.copyEmbed()}>Copy embed code</DropdownMenuItem>}
                 {scene?.share && <DropdownMenuItem variant="destructive" onSelect={() => E.unpublish()}>Unpublish</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
