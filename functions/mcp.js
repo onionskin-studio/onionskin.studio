@@ -29,6 +29,11 @@ const fontNote = (doc) => { const f = fontIssues(expand(doc)); return f.length ?
 async function filmstrip(doc, times, cellW, crop) { // crop: [x0, y0, x1, y1], to show one part of the frame
   await loadFonts(expand(doc), getFont);
   const [vx, vy, vw, vh] = crop ? [crop[0], crop[1], crop[2] - crop[0], crop[3] - crop[1]] : [0, 0, doc.w, doc.h];
+  if (crop) { // draw only what overlaps the crop: cheaper, and the renderer can fail on a large scene drawn mostly off-picture
+    const keep = new Set(doc.layers.filter((L) => !L.parent).filter((R) => { const b = boundsOf(doc, R.id, times, 0); return b && b[0] < crop[2] && b[2] > crop[0] && b[1] < crop[3] && b[3] > crop[1]; }).map((R) => R.id));
+    const under = (L) => { for (let p = L, n = 0; p && n < 30; p = doc.layers.find((x) => x.id === p.parent), n++) if (keep.has(p.id)) return true; return false; };
+    doc = { ...doc, layers: doc.layers.filter((L) => L.type === "camera" || under(L)) };
+  }
   if (vh > vw) cellW = Math.round(cellW * Math.max(0.5, vw / vh)); // a tall view (a phone screen): narrower cells, so the picture stays small
   const s = cellW / vw, ch = Math.round(vh * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
   let body = "";
@@ -136,10 +141,11 @@ async function critRound(kind, a, { env, uid }) {
   const fresh = !prev.n || Date.now() - (prev.at ?? 0) > 20 * 60e3; // a new session of critique after 20 idle minutes (the user's own edits reset it too)
   if (!fresh && prev.hash === hash) throw new Error(`Nothing has changed since round ${prev.n}: act on that critique first (every fix it called for, each checked), then critique again.`);
   const n = fresh ? 1 : prev.n + 1, me = { n, hash, at: Date.now() };
-  await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: kind === "design" ? { ...all, design: me } : { ...me, design: all.design } }) });
   const lens = C.lenses[Math.min(n, C.lenses.length) - 1], next = n < 3 ? `At least ${3 - n} more round${n === 2 ? "" : "s"} to go.` : "Stop when nothing would make it better.";
   const d = row.doc, times = kind === "design" ? [clamp(+a.at || 0, 0, d.duration)] : evenly(d, 8), F = await focusOf(d, a.layer, times);
-  const img = await filmstrip(d, times, kind === "design" ? 640 : 320, F?.b), focus = F ? `Focus: only "${F.L.name}" and what's attached to it; the picture is cropped to it (what's around it is context). Judge it as a part of the whole, and keep your fixes to it.\n\n` : "";
+  const img = await filmstrip(d, times, kind === "design" ? 640 : 320, F?.b); // drawn first: a round that fails to render isn't counted
+  await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: kind === "design" ? { ...all, design: me } : { ...me, design: all.design } }) });
+  const focus = F ? `Focus: only "${F.L.name}" and what's attached to it; the picture is cropped to it (what's around it is context). Judge it as a part of the whole, and keep your fixes to it.\n\n` : "";
   // Judge against a target, not in a vacuum: the scene's reference, or for a drawing with none, the house style.
   const ref = /^data:(image\/[\w+]+);base64,(.+)$/.exec((await db(env, `scenes?id=eq.${row.id}&select=ref`))[0]?.ref ?? "");
   const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" && !ui ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
