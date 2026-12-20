@@ -604,10 +604,10 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
     (T = clamp(T, 0, doc.duration)), rebuild();
     if (fresh) toast("The agent changed the scene (Undo takes it back)");
   }
-  if (touch) await sb.from("scenes").update({ updated_at: new Date().toISOString() }).eq("id", id); // the agent works on the most recent scene
+  if (touch) await sb.from("scenes").update({ opened_at: new Date().toISOString() }).eq("id", id); // opened, not edited: the agent works on the scene you last opened
 }
 async function listScenes() {
-  const { data } = await sb.from("scenes").select("id,name,updated_at,share").order("updated_at", { ascending: false });
+  const { data } = await sb.from("scenes").select("id,name,updated_at,opened_at,share").order("opened_at", { ascending: false });
   return (scenes = data ?? []), notify(), scenes;
 }
 async function signedIn(session) {

@@ -52,7 +52,7 @@ async function userOf(request, env) {
 }
 async function load(env, uid, id) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
-  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=updated_at.desc&limit=1&select=id,user_id,name,doc,crit`);
+  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=opened_at.desc&limit=1&select=id,user_id,name,doc,crit`);
   if (!row) throw new Error(id ? "No such scene" : "No scenes yet: ask the user to open onionskin.studio while signed in, or call new_scene");
   return { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
 }
@@ -165,8 +165,8 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 const TOOLS = [
   { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", description: `${Object.keys(GUIDE).join(", ")}; any other word lists the topics, including ones added since this chat began` } }, ["topic"]), annotations: RO,
     run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
-  { name: "list_scenes", description: "The user's scenes, most recent (the open one) first.", inputSchema: obj({}), annotations: RO,
-    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
+  { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first, with when each was opened and last edited.", inputSchema: obj({}), annotations: RO,
+    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=opened_at.desc&select=id,name,opened_at,updated_at`)) },
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",

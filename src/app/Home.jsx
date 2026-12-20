@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import * as E from "@/engine";
 import { AgentPanel } from "./AgentPanel";
 
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto", style: "short" });
 const ago = (iso) => {
   const s = (Date.parse(iso) - Date.now()) / 1000;
   for (const [u, n] of [["year", 31536e3], ["month", 2592e3], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]]) if (Math.abs(s) >= n) return rtf.format(Math.round(s / n), u);
@@ -17,7 +17,7 @@ export function Home({ s }) {
     <main className="min-h-0 overflow-y-auto px-4 pb-36 pt-6 sm:px-8">
       <div className="mx-auto max-w-6xl">
         <div className="mb-5 flex items-center gap-3">
-          <h2 className="mr-auto text-xl font-semibold tracking-tight">Your scenes</h2>
+          <h2 className="mr-auto text-xl font-semibold tracking-tight">Your scenes <span className="ml-1 text-xs font-normal text-muted-foreground">last opened first</span></h2>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button><Plus /> New scene</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -41,11 +41,11 @@ export function Home({ s }) {
                     {s.thumbs[r.id] ? <img src={s.thumbs[r.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
                   </div>
                   <p className="mt-2 truncate pr-8 text-sm font-medium">{r.name}</p>
-                  <p className="text-xs text-muted-foreground">Edited {ago(r.updated_at)}</p>
+                  <p className="pr-8 text-xs text-muted-foreground">Edited {ago(r.updated_at)}{Date.parse(r.opened_at) - Date.parse(r.updated_at) > 60e3 && ` · opened ${ago(r.opened_at)}`}</p>
                 </button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`} className="absolute bottom-3 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"><MoreHorizontal /></Button>
+                    <Button variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`} className="absolute bottom-1.5 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"><MoreHorizontal /></Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem onSelect={() => E.renameScene(r)}><Pencil /> Rename…</DropdownMenuItem>
