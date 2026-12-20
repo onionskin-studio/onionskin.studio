@@ -52,7 +52,7 @@ function Field({ s, L, f }) {
       <input ref={fontFile} type="file" accept=".ttf,.otf,font/ttf,font/otf" hidden onChange={(e) => (E.uploadFont(L, e.target.files[0]), (e.target.value = ""))} /></>;
   }
   else if (p === "weight") {
-    const ws = E.FAMILIES[L.font ?? "Inter"] ? E.WEIGHTS : (s.doc.fonts ?? []).filter((f) => f.family === L.font).map((f) => f.weight);
+    const ws = E.FAMILIES[L.font ?? "Inter"] ? E.weightsOf(L.font ?? "Inter") : (s.doc.fonts ?? []).filter((f) => f.family === L.font).map((f) => f.weight);
     control = <Pick label={label} value={L.weight ?? 700} set={set} items={[...new Set([...ws, L.weight ?? 700])].sort((a, b) => a - b).map((w) => [w, `${w}${{ 400: " Regular", 500: " Medium", 600: " Semibold", 700: " Bold" }[w] ?? ""}`])} />;
   }
   else if (p === "align") control = <Pick label={label} value={L.align ?? "center"} set={set} items={E.ALIGNS.map((a) => [a, ALIGN[a]])} />;

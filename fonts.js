@@ -10,7 +10,14 @@ export const FAMILIES = {
   Lora: { stack: "Lora, Georgia, serif", file: "lora" },
   "Playfair Display": { stack: '"Playfair Display", Georgia, serif', file: "playfair-display" },
   "JetBrains Mono": { stack: '"JetBrains Mono", ui-monospace, monospace', file: "jetbrains-mono" },
+  "Instrument Serif": { stack: '"Instrument Serif", Georgia, serif', file: "instrument-serif", weights: [400] },
+  "Instrument Sans": { stack: '"Instrument Sans", system-ui, sans-serif', file: "instrument-sans" },
+  "Bricolage Grotesque": { stack: '"Bricolage Grotesque", system-ui, sans-serif', file: "bricolage-grotesque" },
+  Syne: { stack: "Syne, system-ui, sans-serif", file: "syne" },
+  Fraunces: { stack: "Fraunces, Georgia, serif", file: "fraunces" },
+  Geist: { stack: "Geist, system-ui, sans-serif", file: "geist" },
 };
+export const weightsOf = (family) => FAMILIES[family]?.weights ?? WEIGHTS;
 export const WEIGHTS = [400, 500, 600, 700], ALIGNS = ["left", "center", "right"];
 const FALLBACK = "Inter";
 
@@ -106,7 +113,7 @@ const near = (ws, w) => ws.reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) |
 export function resolve(doc, family, weight) {
   const own = (doc.fonts ?? []).filter((f) => f.family === family);
   if (own.length) { const w = near(own.map((f) => f.weight), weight); return { url: own.find((f) => f.weight === w).url, family, weight: w }; }
-  const F = FAMILIES[family], fam = F ? family : FALLBACK, w = near(WEIGHTS, weight);
+  const F = FAMILIES[family], fam = F ? family : FALLBACK, w = near(weightsOf(fam), weight);
   return { url: `/fonts/${FAMILIES[fam].file}-${w}.ttf`, family: fam, weight: w };
 }
 const want = (doc) => { const u = new Set(); for (const L of doc.layers) if (L.type === "text") { const r = resolve(doc, L.font ?? FALLBACK, L.weight ?? 700); u.add(r.url), u.add(resolve(doc, FALLBACK, r.weight).url); } return u; };

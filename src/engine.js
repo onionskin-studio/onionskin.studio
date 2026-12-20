@@ -7,7 +7,7 @@ import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
 export { askFor, sure };
-import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS } from "../fonts.js";
+import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS, weightsOf } from "../fonts.js";
 export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
 let version = 0, onion = true;
@@ -201,7 +201,7 @@ function add(L) {
 }
 export const addCamera = () => { const C = doc.layers.find((L) => L.type === "camera"); C ? select(C.id) : add(layer("camera", { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 })); };
 export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
-export { FAMILIES, WEIGHTS, ALIGNS, layoutText };
+export { FAMILIES, WEIGHTS, ALIGNS, layoutText, weightsOf };
 // ---- components ----
 export const makeComponent = (L) => (snap(), (L.component = uid()), changed(), toast(`“${L.name}” is a component: place it from Components, and changing it updates every copy`));
 export const unmakeComponent = (L) => (snap(), delete L.component, changed()); // copies keep its last version
