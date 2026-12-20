@@ -1,9 +1,9 @@
 // Onionskin: a small animation editor (layers, keyframes, easings) whose agent critiques the motion.
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=6";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const $ = (s) => document.querySelector(s);
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
-let sel = null, selKey = null, T = 0, playing = false;
+let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
 
 // ---- drawing ----
@@ -63,6 +63,7 @@ function paint() {
   if ($("#onion").checked && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
   const L = cur();
   if (!L || playing || L.hidden) return;
+  if (editing()) return drawPoints(L);
   const h = handles(L);
   g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
   (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5), g.setLineDash([5, 4]), g.beginPath(), h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]);
@@ -111,7 +112,7 @@ function changed() {
   paint(), refresh(), drawLayers(), drawTracks();
 }
 function rebuild() { ($("#duration").value = doc.duration), ($("#loop").checked = doc.loop), buildInspector(), changed(); }
-function select(id) { if (sel !== id) (sel = id), (selKey = null), rebuild(); }
+function select(id) { if (sel !== id) (sel = id), (selKey = pe = null), rebuild(); }
 function add(L) {
   snap(), (L.name = `${L.name[0].toUpperCase() + L.name.slice(1)} ${doc.layers.filter((l) => l.type === L.type).length + 1}`);
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
@@ -147,8 +148,12 @@ let drag = null;
 cv.onpointerdown = (e) => {
   const [px, py] = pt(e), tol = (14 * doc.w) / cv.getBoundingClientRect().width;
   pause(), (drag = null);
+  const E = editing(), ph = E && pointAt(E, px, py, tol);
+  if (ph && !ph.h && e.altKey) pathAll(E, (c) => curvePoint(c, ph.n)), (ph.h = "pull"), (ph.c = toCmds(at(E, "d", T))); // Alt-drag an anchor: pull out smooth handles
+  if (ph) return (pe.n = ph.n), (drag = { k: "pt", L: E, h: ph.h, px, py, c0: ph.c, inv: invert(matrix(doc, E, T)), smooth: smooth(ph.c, anchors(ph.c)[ph.n]), moved: false }), cv.setPointerCapture(e.pointerId), paint();
+  if (E) pe.n = -1;
   const S = cur();
-  if (S && !S.hidden) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
+  if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
   if (!drag) { const L = hit(px, py); select(L?.id ?? null); if (L) drag = { k: "move", L }; }
   if (!drag) return;
   const L = drag.L, m = matrix(doc, L, T), [CX, CY] = [m[4], m[5]], P = doc.layers.find((p) => p.id === L.parent);
@@ -160,11 +165,87 @@ cv.onpointermove = (e) => {
   const [px, py] = pt(e), d = drag, L = d.L;
   if (!d.moved) snap(), (d.moved = true);
   if (d.k === "move") { const [dx, dy] = [px - d.px, py - d.py], i = d.inv; put(L, "x", Math.round(d.X + i[0] * dx + i[2] * dy)), put(L, "y", Math.round(d.Y + i[1] * dx + i[3] * dy)); } // in the parent's coordinates
+  if (d.k === "pt") movePoint(d, ...apply(d.inv, px, py), e.altKey);
   if (d.k === "scale") put(L, "scale", +((d.S * Math.hypot(px - d.CX, py - d.CY)) / d.d0).toFixed(3));
   if (d.k === "rotate") { const r = d.R + ((Math.atan2(py - d.CY, px - d.CX) - d.a0) * 180) / Math.PI; put(L, "rotation", e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r)); }
   changed();
 };
 cv.onpointerup = cv.onpointercancel = () => (drag = null);
+cv.ondblclick = (e) => {
+  const [px, py] = pt(e), E = editing();
+  if (!E) return editPoints(hit(px, py));
+  const s = segAt(E, px, py, (10 * doc.w) / cv.getBoundingClientRect().width);
+  if (s) pathAll(E, (c) => insertPoint(c, s.i, s.t)), (pe.n = anchors(toCmds(E.d)).findIndex((a) => a.i === s.i)), changed();
+};
+
+// ---- a path's points (double-click it): drag anchors and handles, double-click the outline to add a point, Delete removes the selected one ----
+function editing() { const L = cur(); return pe && L?.id === pe.id && !L.hidden ? L : null; }
+function pathAll(L, fn) { // the same change to the shape and every key of it, so a morph still lines up
+  const ks = L.keys.d ?? [], v = [L.d, ...ks.map((k) => k.value)].map((d) => fromCmds(fn(toCmds(d))));
+  snap(), (L.d = v[0]), ks.forEach((k, i) => (k.value = v[i + 1]));
+}
+function editPoints(L) {
+  if (L?.type !== "path" || L.hidden) return;
+  if (sel !== L.id) select(L.id);
+  pathAll(L, (c) => c), (pe = { id: L.id, n: -1 }), changed(), buildInspector(); // absolute commands: each point is just numbers
+}
+function pointAt(L, px, py, tol) { // the anchor or handle under the pointer: the selected anchor's handles first
+  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T)), A = anchors(c), near = (u, v) => { const [x, y] = apply(m, u, v); return Math.hypot(x - px, y - py) < tol; };
+  const hs = (n) => ["in", "out"].filter((h) => A[n][h] && near(c[A[n][h][0]][A[n][h][1]], c[A[n][h][0]][A[n][h][1] + 1])).map((h) => ({ n, h, c }));
+  if (pe.n >= 0 && A[pe.n] && hs(pe.n)[0]) return hs(pe.n)[0];
+  const n = A.findIndex((a) => near(a.x, a.y));
+  if (n >= 0) return { n, h: null, c };
+  for (let k = 0; k < A.length; k++) if (hs(k)[0]) return hs(k)[0];
+}
+const smooth = (c, A) => { // in and out handles on one line: dragging one swings the other
+  if (!A?.in || !A.out) return false;
+  const [ax, ay] = [c[A.in[0]][A.in[1]] - A.x, c[A.in[0]][A.in[1] + 1] - A.y], [bx, by] = [c[A.out[0]][A.out[1]] - A.x, c[A.out[0]][A.out[1] + 1] - A.y];
+  return Math.abs(ax * by - ay * bx) < 0.05 * Math.hypot(ax, ay) * Math.hypot(bx, by) && ax * bx + ay * by < 0;
+};
+function movePoint(d, u, v, alt) { // u, v: the pointer in the layer's own coordinates
+  const [u0, v0] = apply(d.inv, d.px, d.py), du = u - u0, dv = v - v0, c = d.c0.map((x) => [...x]), A = anchors(c)[pe.n], mv = ([i, k]) => ((c[i][k] += du), (c[i][k + 1] += dv));
+  if (!d.h) A.at.forEach(mv), A.in && mv(A.in), A.out && mv(A.out);
+  else if (d.h === "pull") { if (A.out) (c[A.out[0]][A.out[1]] = A.x + du), (c[A.out[0]][A.out[1] + 1] = A.y + dv); if (A.in) (c[A.in[0]][A.in[1]] = A.x - du), (c[A.in[0]][A.in[1] + 1] = A.y - dv); }
+  else {
+    const [i, k] = A[d.h], o = A[d.h === "in" ? "out" : "in"];
+    mv([i, k]);
+    if (o && d.smooth && !alt) { const hx = c[i][k] - A.x, hy = c[i][k + 1] - A.y, r = Math.hypot(c[o[0]][o[1]] - A.x, c[o[0]][o[1] + 1] - A.y) / (Math.hypot(hx, hy) || 1); (c[o[0]][o[1]] = A.x - hx * r), (c[o[0]][o[1] + 1] = A.y - hy * r); }
+  }
+  put(d.L, "d", fromCmds(c));
+}
+function segAt(L, px, py, tol) { // the nearest spot on the outline: { i: its segment, t }
+  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T));
+  let best = null;
+  c.forEach((s, i) => {
+    if (!/^[LC]$/.test(s[0])) return;
+    const p = c[i - 1].slice(-2), q = s[0] === "L" ? [p, p, s.slice(1), s.slice(1)] : [p, s.slice(1, 3), s.slice(3, 5), s.slice(5)];
+    for (let j = 1; j < 40; j++) {
+      const t = j / 40, w = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3], [x, y] = apply(m, ...[0, 1].map((a) => q.reduce((z, P, b) => z + w[b] * P[a], 0)));
+      const dd = Math.hypot(x - px, y - py);
+      if (dd < tol && !(best?.dd < dd)) best = { i, t, dd };
+    }
+  });
+  return best;
+}
+function drawPoints(L) {
+  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T)), P = (u, v) => apply(m, u, v);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1), g.beginPath();
+  for (const s of c) s[0] === "M" ? g.moveTo(...P(s[1], s[2])) : s[0] === "L" ? g.lineTo(...P(s[1], s[2])) : s[0] === "C" ? g.bezierCurveTo(...P(s[1], s[2]), ...P(s[3], s[4]), ...P(s[5], s[6])) : g.closePath();
+  g.stroke();
+  anchors(c).forEach((A, n) => {
+    const [x, y] = P(A.x, A.y);
+    for (const h of [A.in, A.out]) {
+      if (!h) continue;
+      const [hx, hy] = P(c[h[0]][h[1]], c[h[0]][h[1] + 1]);
+      if (Math.hypot(hx - x, hy - y) < 1) continue;
+      g.beginPath(), g.moveTo(x, y), g.lineTo(hx, hy), g.stroke(), (g.fillStyle = "#fff"), g.beginPath(), g.arc(hx, hy, 3.5, 0, 2 * Math.PI), g.fill(), g.stroke();
+    }
+    (g.fillStyle = n === pe.n ? "#7b4bd6" : "#fff"), g.fillRect(x - 4, y - 4, 8, 8), g.strokeRect(x - 4, y - 4, 8, 8);
+  });
+}
+function delPoint() {
+  try { pathAll(editing(), (c) => deletePoint(c, pe.n)), (pe.n = -1), changed(); } catch (err) { toast(err.message); }
+}
 
 // ---- layers panel ----
 function drawLayers() {
@@ -226,6 +307,11 @@ function buildInspector() {
     row.append(kb ?? document.createElement("span")), rows.push([input, p, kb, type]);
     return row;
   }));
+  if (L.type !== "path") return;
+  const b = document.createElement("button"), hint = document.createElement("p");
+  (b.type = "button"), (b.textContent = editing() ? "Done editing points" : "Edit points"), (b.onclick = () => (editing() ? ((pe = null), paint(), buildInspector()) : editPoints(L)));
+  (hint.className = "hint"), (hint.textContent = editing() ? "Drag a point or handle. Alt-drag a handle to make a sharp corner, or a point to pull out curve handles. Double-click the outline to add a point; Delete removes the selected one. Esc when done." : "Or double-click the path on the canvas.");
+  f.append(b, hint);
 }
 function refresh() {
   const L = cur();
@@ -334,7 +420,8 @@ addEventListener("keydown", (e) => {
   if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
-  else if (e.key === "Delete" || e.key === "Backspace") selKey ? delKey() : cur() && remove(cur());
+  else if (e.key === "Escape" && pe) (pe = null), paint(), buildInspector();
+  else if (e.key === "Delete" || e.key === "Backspace") selKey ? delKey() : editing() && pe.n >= 0 ? delPoint() : cur() && remove(cur());
 });
 
 // ---- export: GIF (no library; adapted from the Pop Art Studio), video, share link ----

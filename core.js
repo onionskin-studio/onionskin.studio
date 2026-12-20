@@ -117,3 +117,99 @@ export function frameSvg(doc, t) {
 
 // The Supabase project behind sign-in and saved scenes (the publishable key is public by design; RLS guards the data).
 export const SUPABASE_URL = "https://kpdkrkqgiejeoecjeloo.supabase.co", SUPABASE_KEY = "sb_publishable__JE7hah9M4NPYe2wKP0fsg_kO094QbW";
+
+// ---- editing a path point by point, like Illustrator's direct selection (the editor's point tool and the agent's edit_path) ----
+// Commands: absolute ["M", x, y], ["L", x, y], ["C", x1, y1, x2, y2, x, y], ["Z"]. H/V become L, S/Q/T/A become C.
+export function toCmds(d) {
+  const tk = String(d).match(/[a-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi) ?? [], out = [], N = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+  let i = 0, c = "", x = 0, y = 0, sx = 0, sy = 0, cx = 0, cy = 0, qx = 0, qy = 0, prev = "";
+  while (i < tk.length) {
+    if (/[a-z]/i.test(tk[i])) c = tk[i++];
+    const C = c.toUpperCase(), r = c !== C, ox = r ? x : 0, oy = r ? y : 0, n = tk.slice(i, i + N[C]).map(Number);
+    if (!(C in N) || n.length < N[C] || n.some(isNaN)) break;
+    i += N[C];
+    if (C === "Z") { out.push(["Z"]), (x = sx), (y = sy), (prev = c = ""); if (i < tk.length && !/^m$/i.test(tk[i])) out.push(["M", x, y]); continue; }
+    if (C !== "M" && !out.length) out.push(["M", 0, 0]);
+    const cubic = (x1, y1, x2, y2, ex, ey) => { out.push(["C", x1, y1, x2, y2, ex, ey]), (cx = x2), (cy = y2), (x = ex), (y = ey); };
+    const quad = (qx1, qy1, ex, ey) => { cubic(x + (2 / 3) * (qx1 - x), y + (2 / 3) * (qy1 - y), ex + (2 / 3) * (qx1 - ex), ey + (2 / 3) * (qy1 - ey), ex, ey), (qx = qx1), (qy = qy1); };
+    if (C === "M") out.push(["M", (x = ox + n[0]), (y = oy + n[1])]), (sx = x), (sy = y), (c = r ? "l" : "L");
+    else if (C === "L") out.push(["L", (x = ox + n[0]), (y = oy + n[1])]);
+    else if (C === "H") out.push(["L", (x = ox + n[0]), y]);
+    else if (C === "V") out.push(["L", x, (y = oy + n[0])]);
+    else if (C === "C") cubic(ox + n[0], oy + n[1], ox + n[2], oy + n[3], ox + n[4], oy + n[5]);
+    else if (C === "S") { const sm = /[CS]/i.test(prev); cubic(sm ? 2 * x - cx : x, sm ? 2 * y - cy : y, ox + n[0], oy + n[1], ox + n[2], oy + n[3]); }
+    else if (C === "Q") quad(ox + n[0], oy + n[1], ox + n[2], oy + n[3]);
+    else if (C === "T") { const sm = /[QT]/i.test(prev); quad(sm ? 2 * x - qx : x, sm ? 2 * y - qy : y, ox + n[0], oy + n[1]); }
+    else for (const s of arc(x, y, n[0], n[1], n[2], n[3], n[4], ox + n[5], oy + n[6])) s[0] === "L" ? out.push(["L", (x = s[1]), (y = s[2])]) : cubic(...s.slice(1));
+    prev = C;
+  }
+  return out;
+}
+function arc(x1, y1, rx, ry, rot, fa, fs, x2, y2) { // SVG's endpoint arc as cubics, one per quarter turn or less
+  rx = Math.abs(rx), ry = Math.abs(ry);
+  if (!rx || !ry || (x1 === x2 && y1 === y2)) return [["L", x2, y2]];
+  const f = (rot * Math.PI) / 180, co = Math.cos(f), si = Math.sin(f), dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = co * dx + si * dy, yp = -si * dx + co * dy;
+  const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+  if (lam > 1) (rx *= Math.sqrt(lam)), (ry *= Math.sqrt(lam));
+  const k = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, (rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp) / (rx * rx * yp * yp + ry * ry * xp * xp)));
+  const cxp = (k * rx * yp) / ry, cyp = (-k * ry * xp) / rx, cx = co * cxp - si * cyp + (x1 + x2) / 2, cy = si * cxp + co * cyp + (y1 + y2) / 2;
+  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy), ux = (xp - cxp) / rx, uy = (yp - cyp) / ry;
+  let t = ang(1, 0, ux, uy), dt = ang(ux, uy, (-xp - cxp) / rx, (-yp - cyp) / ry);
+  if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
+  const n = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9)), h = dt / n, kk = (4 / 3) * Math.tan(h / 4), out = [];
+  const P = (u, v) => [cx + co * rx * u - si * ry * v, cy + si * rx * u + co * ry * v];
+  for (let j = 0; j < n; j++, t += h) {
+    const a = t, b = t + h, e = j === n - 1 ? [x2, y2] : P(Math.cos(b), Math.sin(b));
+    out.push(["C", ...P(Math.cos(a) - kk * Math.sin(a), Math.sin(a) + kk * Math.cos(a)), ...P(Math.cos(b) + kk * Math.sin(b), Math.sin(b) - kk * Math.cos(b)), ...e]);
+  }
+  return out;
+}
+export const fromCmds = (cmds) => cmds.map((c) => [c[0], ...c.slice(1).map((v) => +v.toFixed(2))].join(" ")).join(" ");
+const END = { M: 1, L: 1, C: 5 }; // where a command's end point sits
+// The anchor points: where each sits in the commands (a closed shape's last point, back on its start, is the same anchor) and its handles: in (the curve arriving) and out (the curve leaving).
+export function anchors(cmds) {
+  const out = [];
+  cmds.forEach((c, i) => {
+    if (c[0] === "Z") return;
+    const e = END[c[0]], nx = cmds[i + 1];
+    if (nx?.[0] === "Z") { // the closing point: the start's twin when it lands on it
+      let m = i; while (cmds[m][0] !== "M") m--;
+      const M = out.find((a) => a.at[0][0] === m);
+      if (m !== i && Math.hypot(c[e] - cmds[m][1], c[e + 1] - cmds[m][2]) < 0.01) return M.at.push([i, e]), void (M.in = c[0] === "C" ? [i, 3] : null);
+    }
+    out.push({ i, at: [[i, e]], x: c[e], y: c[e + 1], in: c[0] === "C" ? [i, 3] : null, out: nx?.[0] === "C" ? [i + 1, 1] : null });
+  });
+  return out;
+}
+// Split segment i (an L or C, from the previous point) at t (0-1): a new anchor there, the shape unchanged.
+export function insertPoint(cmds, i, t = 0.5) {
+  const c = cmds[i], p = cmds[i - 1], e = END[p?.[0]];
+  if (!e || !/^[LC]$/.test(c?.[0])) throw new Error("Points can only be added on a line or curve segment");
+  const L = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], p0 = [p[e], p[e + 1]], out = cmds.map((x) => [...x]);
+  if (c[0] === "L") return out.splice(i, 0, ["L", ...L(p0, [c[1], c[2]])]), out;
+  const p1 = [c[1], c[2]], p2 = [c[3], c[4]], p3 = [c[5], c[6]], a = L(p0, p1), b = L(p1, p2), d = L(p2, p3), ab = L(a, b), bd = L(b, d), m = L(ab, bd);
+  return out.splice(i, 1, ["C", ...a, ...ab, ...m], ["C", ...bd, ...d, ...p3]), out;
+}
+// Remove anchor n (an index into anchors()): the curves either side join into one.
+export function deletePoint(cmds, n) {
+  const A = anchors(cmds)[n], out = cmds.map((x) => [...x]);
+  if (!A) throw new Error(`No point ${n}`);
+  const i = A.i, last = (j) => { while (out[j + 1] && !/^[MZ]$/.test(out[j + 1][0])) j++; return j; }, s = out[i][0] === "M" ? i : (() => { let m = i; while (out[m][0] !== "M") m--; return m; })();
+  if (last(s) - s < 2) throw new Error("A path needs at least 2 points on each part");
+  if (out[i][0] !== "M") {
+    const nx = out[i + 1];
+    if (out[i][0] === "C" && nx?.[0] === "C") (nx[1] = out[i][1]), (nx[2] = out[i][2]);
+    return out.splice(i, 1), out;
+  }
+  const f = out[i + 1], fe = END[f[0]], tw = A.at[1]?.[0];
+  out[i] = ["M", f[fe], f[fe + 1]];
+  if (tw !== undefined) { const z = out[tw], ze = END[z[0]]; (z[ze] = f[fe]), (z[ze + 1] = f[fe + 1]); if (z[0] === "C" && f[0] === "C") (z[3] = f[3]), (z[4] = f[4]); }
+  return out.splice(i + 1, 1), out;
+}
+// The straight segments either side of anchor n become curves (handles sitting on the points), so the anchor can get handles.
+export function curvePoint(cmds, n) {
+  const A = anchors(cmds)[n], out = cmds.map((x) => [...x]), toC = (i) => { const s = out[i]; if (s?.[0] === "L") out[i] = ["C", ...out[i - 1].slice(-2), s[1], s[2], s[1], s[2]]; };
+  if (!A) throw new Error(`No point ${n}`);
+  for (const [i] of A.at) toC(i), toC(i + 1);
+  return out;
+}

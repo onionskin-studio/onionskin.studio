@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
@@ -150,6 +150,43 @@ const TOOLS = [
       if (!a.keys.length) { if (L.keys[a.prop]?.length) L[a.prop] = L.keys[a.prop][0].value; delete L.keys[a.prop]; }
       else L.keys[a.prop] = a.keys.map((k) => ({ t: clamp(k.t, 0, d.duration), value: k.value, ease: k.ease ?? "ease" })).sort((x, y) => x.t - y.t);
       return text({ scene: view(row, await save(env, row, d)) });
+    } },
+  { name: "edit_path", description: "Reshape a path point by point, like Illustrator's direct selection, instead of rewriting d. Without ops it lists the points (index, x/y and the in/out curve handles, in the layer's coordinates). ops run in order: move (the point to x/y, its handles come along; in/out set a handle's position, turning a straight side into a curve), add (a new point on the segment arriving at `point`, at t 0-1, shape unchanged), delete (the curves either side join). If d is animated, pass at: moves change the shape key there (made if needed); add and delete change every key so the morph still lines up.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, at: { type: "number" }, ops: { type: "array", maxItems: 100, items: obj({ op: { type: "string", enum: ["move", "add", "delete"] }, point: { type: "integer", minimum: 0 }, x: { type: "number" }, y: { type: "number" },
+      in: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, out: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, t: { type: "number" } }, ["op", "point"]) } }, ["layer"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer), ks = L.keys.d ?? [], t = clamp(+a.at || 0, 0, d.duration);
+      if (L.type !== "path") throw new Error(`${L.name} isn't a path`);
+      if (ks.length && a.ops?.length) {
+        if (a.at === undefined) throw new Error("This path's shape is animated: pass at (seconds)");
+        if (!ks.some((k) => Math.abs(k.t - t) < 1e-3)) ks.push({ t, value: at(L, "d", t), ease: "ease" }), ks.sort((x, y) => x.t - y.t);
+      }
+      const ki = ks.length ? Math.max(0, ks.findIndex((k) => Math.abs(k.t - t) < 1e-3)) + 1 : 0;
+      let all = [L.d, ...ks.map((k) => k.value)].map(toCmds);
+      for (const o of a.ops ?? []) {
+        let A = anchors(all[ki]), P = A[o.point];
+        if (!P) throw new Error(`No point ${o.point}: this path has points 0-${A.length - 1}`);
+        if (o.op === "delete") { all = all.map((c) => deletePoint(c, o.point)); continue; }
+        if (o.op === "add") {
+          const seg = P.at.map(([i]) => i).find((i) => all[ki][i][0] !== "M");
+          if (seg === undefined) throw new Error(`Point ${o.point} starts an open path: nothing arrives at it`);
+          all = all.map((c) => insertPoint(c, seg, clamp(o.t ?? 0.5, 0.01, 0.99)));
+          continue;
+        }
+        if ((o.in && !P.in) || (o.out && !P.out)) all = all.map((c) => curvePoint(c, o.point)), (P = anchors(all[ki])[o.point]);
+        const c = all[ki], dx = (o.x ?? P.x) - P.x, dy = (o.y ?? P.y) - P.y;
+        for (const [i, k] of P.at) (c[i][k] += dx), (c[i][k + 1] += dy);
+        for (const h of ["in", "out"]) {
+          if (o[h] && !P[h]) throw new Error(`Point ${o.point} has no ${h} handle: it's the end of an open path`);
+          if (P[h]) { const [i, k] = P[h]; o[h] ? ((c[i][k] = o[h][0]), (c[i][k + 1] = o[h][1])) : ((c[i][k] += dx), (c[i][k + 1] += dy)); }
+        }
+      }
+      const v = all.map(fromCmds);
+      for (const x of v) check("d", x);
+      (L.d = v[0]), ks.forEach((k, i) => (k.value = v[i + 1]));
+      const r = (n) => Math.round(n * 100) / 100, c = all[ki];
+      const points = anchors(c).map((P, n) => ({ point: n, x: r(P.x), y: r(P.y), ...(P.in && { in: [r(c[P.in[0]][P.in[1]]), r(c[P.in[0]][P.in[1] + 1])] }), ...(P.out && { out: [r(c[P.out[0]][P.out[1]]), r(c[P.out[0]][P.out[1] + 1])] }) }));
+      return text({ points, ...(a.ops?.length && { scene: view(row, await save(env, row, d)) }) });
     } },
   { name: "remove_layer", description: "Delete a layer.", inputSchema: obj({ scene: SCENE, layer: { type: "string" } }, ["layer"]),
     run: async (a, { env, uid }) => {
