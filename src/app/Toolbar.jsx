@@ -1,9 +1,9 @@
 import { useRef } from "react";
-import { Circle, Download, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, Circle, Download, LogOut, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
 
@@ -14,10 +14,24 @@ export function Toolbar({ s }) {
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
-      <h1 className="mr-3"><a href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+      <h1 className="mr-1"><a href="/" aria-label="onionskin home" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
         <span aria-hidden className="relative size-4"><span className="absolute inset-0 rounded-full bg-primary/25" /><span className="absolute inset-[3px] rounded-full bg-primary" /></span>
-        onionskin
+        <span className={s.user ? "max-md:hidden" : ""}>onionskin</span>
       </a></h1>
+      {s.user && ( // the scene's name up top, like a file name: switch scenes, start one, sign out
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-64 max-md:max-w-36"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{s.scenes.find((r) => r.id === s.sceneId)?.name ?? "Scene"}</span><ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Your scenes</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={s.sceneId ?? ""} onValueChange={E.openScene}>
+              {s.scenes.map((r) => <DropdownMenuRadioItem key={r.id} value={r.id}><span className="truncate">{r.name}</span></DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new scene", "Untitled"))}><Plus /> New scene…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={E.signOut}><LogOut /> Sign out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {s.viewer ? (
         <Button asChild size="sm" className="ml-auto"><a href="/login?next=%2Fapp" onClick={E.remix}>Sign up to remix this</a></Button>
       ) : (
