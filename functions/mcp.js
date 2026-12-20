@@ -163,7 +163,7 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 };
 
 const TOOLS = [
-  { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", enum: Object.keys(GUIDE) } }, ["topic"]), annotations: RO,
+  { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", description: `${Object.keys(GUIDE).join(", ")}; any other word lists the topics, including ones added since this chat began` } }, ["topic"]), annotations: RO,
     run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
   { name: "list_scenes", description: "The user's scenes, most recent (the open one) first.", inputSchema: obj({}), annotations: RO,
     run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
