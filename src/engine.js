@@ -18,16 +18,27 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board });
+let more = []; // the other selected layers (Shift-click), besides sel
+const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
+const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more });
 
 // ---- drawing ----
-const imgs = new Map(), dims = (L) => { if (L.type === "instance") { const C = doc.components?.[L.component]; return [C?.w || 100, C?.h || 100]; } if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
+const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
 // Fonts: the same .ttf files the server draws with (fonts.js lays text out and turns it into outlines, so the canvas and every export match)
 const getFont = (u) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
 export const fontsLoaded = (d = doc) => loadFonts(expand(d), getFont); // instances' text too
 const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (paths.size > 200) paths.clear(); paths.set(d, (p = new Path2D(d))); } return p; };
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
-const lbox = (L, t) => box(L, t, ...dims(L)); // [x0, y0, x1, y1] in the layer's own coordinates
+const lbox = (L, t) => (L.type === "group" || L.type === "instance" ? kidsBox(L, t) : box(L, t, ...dims(L))); // [x0, y0, x1, y1] in the layer's own coordinates
+function kidsBox(G, t) { // a group's or instance's box: around everything inside it, in its own coordinates
+  const D = expand(doc), inv = invert(matrix(D, G, t)), xs = [], ys = [];
+  for (const K of D.layers) if (K !== G && !["group", "instance", "camera"].includes(K.type) && !K.hidden && within(K, G.id, D)) {
+    const m = matrix(D, K, t), [a, b, c, d] = box(K, t, ...dims(K));
+    for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(inv, ...apply(m, u, v)); xs.push(x), ys.push(y); }
+  }
+  return xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-50, -50, 50, 50];
+}
 function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the layer's own coordinates
   const o = outline(D, L, t);
   if (o || L.type === "path") return new Path2D(o ?? at(L, "d", t));
@@ -115,6 +126,7 @@ function paint() {
   if (editing()) return drawPoints(L);
   const h = handles(L);
   g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
+  for (const O of selected().slice(1)) { const o = handles(O); (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5 * K), g.setLineDash([5 * K, 4 * K]), g.beginPath(), o.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]); }
   (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5 * K), g.setLineDash([5 * K, 4 * K]), g.beginPath(), h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]);
   g.beginPath(), g.moveTo(...h.top), g.lineTo(...h.rotate), g.stroke();
   g.fillStyle = "#fff";
@@ -163,7 +175,15 @@ function changed() {
   paint(), notify();
 }
 const rebuild = () => changed();
-export function select(id) { if (sel !== id) (sel = id), (selKey = pe = null), rebuild(); }
+export function select(id, add) { // add (Shift): toggle it in the selection
+  if (add && id) {
+    if (id === sel) sel = more.pop() ?? null;
+    else if (more.includes(id)) more = more.filter((x) => x !== id);
+    else sel && more.push(sel), (sel = id);
+    return (selKey = pe = null), rebuild();
+  }
+  if (sel !== id || more.length) (sel = id), (more = []), (selKey = pe = null), rebuild();
+}
 function add(L) {
   snap(), (L.name = `${L.name[0].toUpperCase() + L.name.slice(1)} ${doc.layers.filter((l) => l.type === L.type).length + 1}`);
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
@@ -232,8 +252,15 @@ export async function setRef(f) {
 // ---- the canvas: select, move, scale, rotate ----
 const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
 const hc = document.createElement("canvas").getContext("2d");
-function hit(px, py) { // the layer under the pointer; a part of an instance picks the instance
-  const D = expand(doc), top = (L) => (L.of ? doc.layers.find((x) => x.id === L.of) : L);
+function hit(px, py) { // the layer under the pointer; a part of an instance picks the instance, a part of a group the group (unless you're inside it already)
+  const D = expand(doc), top = (K) => {
+    let L = K.of ? doc.layers.find((x) => x.id === K.of) : K;
+    const chain = []; for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) chain.push(p);
+    const S = cur();
+    if (S && chain.includes(S)) return S; // the selected group (or layer) stays selected: double-click goes in
+    if (S?.parent && chain.some((x) => x.id === S.parent)) return chain.find((x) => x.parent === S.parent) ?? L; // inside a group already: its other parts
+    return [...chain].reverse().find((x) => x.type === "group") ?? L; // the outermost group
+  };
   for (const L of order(D, T).reverse()) {
     const [u, v] = apply(invert(matrix(D, L, T)), px, py), [x0, y0, x1, y1] = lbox(L, T);
     if (L.type === "path" || L.type === "ellipse") { hc.lineWidth = Math.max(L.strokeWidth, 10); const p = shape(L, T, D); if ((L.fillType !== "none" && hc.isPointInPath(p, u, v)) || hc.isPointInStroke(p, u, v)) return top(L); }
@@ -258,7 +285,12 @@ const onDown = (e) => {
   if (E) pe.n = -1;
   const S = cur();
   if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
-  if (!drag) { const L = hit(px, py); select(L?.id ?? null); if (L) drag = { k: "move", L }; }
+  if (!drag) {
+    const L = hit(px, py);
+    if (e.shiftKey) return L && select(L.id, true); // Shift-click: add or take away
+    if (!L || !selected().includes(L)) select(L?.id ?? null);
+    if (L) drag = { k: "move", L, all: selected().filter((x) => !selected().some((y) => y !== x && within(x, y.id))).map((x) => ({ L: x, X: at(x, "x", T), Y: at(x, "y", T), inv: invert(moveFrame(x)) })) }; // all of them, once each
+  }
   if (!drag) return;
   const L = drag.L, m = matrix(doc, L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0);
   Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: invert(moveFrame(L)), S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
@@ -271,7 +303,7 @@ const onMove = (e) => {
   if (drag.k === "sculpt") return sculptMove(...pt(e));
   const [px, py] = pt(e), d = drag, L = d.L;
   if (!d.moved) snap(), (d.moved = true);
-  if (d.k === "move") { const [dx, dy] = [px - d.px, py - d.py], i = d.inv; put(L, "x", Math.round(d.X + i[0] * dx + i[2] * dy)), put(L, "y", Math.round(d.Y + i[1] * dx + i[3] * dy)); } // in the parent's coordinates
+  if (d.k === "move") for (const { L: x, X, Y, inv: i } of d.all) { const [dx, dy] = [px - d.px, py - d.py]; put(x, "x", Math.round(X + i[0] * dx + i[2] * dy)), put(x, "y", Math.round(Y + i[1] * dx + i[3] * dy)); } // each in its parent's coordinates
   if (d.k === "pt") movePoint(d, ...apply(d.inv, px, py), e.altKey);
   if (d.k === "scale") put(L, "scale", +((d.S * Math.hypot(px - d.CX, py - d.CY)) / d.d0).toFixed(3));
   if (d.k === "rotate") { const r = d.R + ((Math.atan2(py - d.CY, px - d.CX) - d.a0) * 180) / Math.PI; put(L, "rotation", e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r)); }
@@ -281,7 +313,16 @@ const onUp = () => (drag = null) || (pen && (pen.down = false));
 const onDbl = (e) => {
   if (pen) return penDone(false);
   if (brush) return;
-  const [px, py] = pt(e), E = editing();
+  const [px, py] = pt(e), E = editing(), S = cur();
+  if (!E && S?.type === "group") { // into the group: the part under the pointer, one level down
+    const D = expand(doc);
+    for (const K of order(D, T).reverse()) {
+      if (!within(K, S.id, D) || K.of) continue;
+      const [u, v] = apply(invert(matrix(D, K, T)), px, py), [x0, y0, x1, y1] = lbox(K, T);
+      if (u >= x0 && u <= x1 && v >= y0 && v <= y1) { let c = K; while (c.parent && c.parent !== S.id) c = doc.layers.find((x) => x.id === c.parent); return select(c.id); }
+    }
+    return;
+  }
   if (!E) return editPoints(hit(px, py));
   const s = segAt(E, px, py, (10 * doc.w) / cv.getBoundingClientRect().width);
   if (s) pathAll(E, (c) => insertPoint(c, s.i, s.t)), (pe.n = anchors(toCmds(E.d)).findIndex((a) => a.i === s.i)), changed();
@@ -437,11 +478,38 @@ function delPoint() {
 
 export function moveLayer(L, d) { const i = doc.layers.indexOf(L), j = i + d; if (j < 0 || j >= doc.layers.length) return; snap(), ([doc.layers[i], doc.layers[j]] = [doc.layers[j], doc.layers[i]]), changed(); }
 export const toggleHidden = (L) => (snap(), (L.hidden = !L.hidden), changed());
-export function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1); if (sel === L.id) sel = null; selKey = null, rebuild(); }
+export function remove(L) { // with others selected, they all go
+  const all = more.length && selected().includes(L) ? selected() : [L];
+  snap();
+  for (const x of all) doc.layers.splice(doc.layers.indexOf(x), 1);
+  if (all.some((x) => x.id === sel)) (sel = null), (more = []);
+  (selKey = null), rebuild();
+}
+// ---- groups: layers wrapped in an empty layer that moves, scales, fades and animates them together (and can be a component) ----
+export function group() {
+  const list = selected();
+  if (!list.length) return;
+  const P = doc.layers.find((x) => x.id === list[0].parent), pts = list.flatMap((x) => handles(x).corners), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const [x, y] = apply(P ? invert(matrix(doc, P, T)) : [1, 0, 0, 1, 0, 0], (Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+  snap();
+  const G = layer("group", { name: `Group ${doc.layers.filter((l) => l.type === "group").length + 1}`, x: Math.round(x), y: Math.round(y), w: 0, h: 0, fillType: "none", parent: P?.id ?? "" });
+  doc.layers.splice(Math.max(...list.map((l) => doc.layers.indexOf(l))) + 1, 0, G); // above its parts in the list (a group draws nothing itself)
+  for (const l of list) reparent(l, G.id);
+  (sel = G.id), (more = []), (selKey = null), rebuild();
+  return G;
+}
+export function ungroup(G = cur()) {
+  if (G?.type !== "group") return;
+  snap();
+  const kids = doc.layers.filter((l) => l.parent === G.id);
+  for (const l of kids) reparent(l, G.parent);
+  doc.layers.splice(doc.layers.indexOf(G), 1), (sel = kids[0]?.id ?? null), (more = kids.slice(1).map((l) => l.id)), rebuild();
+}
+export const componentFromSelection = () => { const L = more.length ? group() : cur(); L && !L.component && L.type !== "instance" && makeComponent(L); };
 
 // ---- inspector ----
-export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
-  nonimage: (L) => !["image", "camera", "instance"].includes(L.type), instance: (L) => L.type === "instance", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance", "group"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+  nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
@@ -512,7 +580,9 @@ addEventListener("keydown", (e) => {
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (pen && (e.key === "Enter" || e.key === "Escape")) return e.preventDefault(), penDone(false);
   if (pen && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), pen.pts.pop(), paint();
-  if (mod && (k === "=" || k === "+")) e.preventDefault(), setZoom(zoom * 1.25);
+  if (mod && e.code === "KeyG") e.preventDefault(), e.shiftKey ? ungroup() : group();
+  else if (mod && e.altKey && e.code === "KeyK") e.preventDefault(), componentFromSelection();
+  else if (mod && (k === "=" || k === "+")) e.preventDefault(), setZoom(zoom * 1.25);
   else if (mod && k === "-") e.preventDefault(), setZoom(zoom / 1.25);
   else if (mod && k === "0") e.preventDefault(), fit();
   else if (mod && k === "1") e.preventDefault(), fitAll();
@@ -520,6 +590,7 @@ addEventListener("keydown", (e) => {
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
   else if (e.key === "Escape" && pe) stopEditing();
+  else if (e.key === "Escape" && sel && !brush) select(null);
   else if (e.key === "Escape" && brush) toggleSculpt();
   else if (brush && (e.key === "[" || e.key === "]")) (brush.r = clamp(brush.r * (e.key === "]" ? 1.25 : 0.8), 8, 300)), paint();
   else if (e.key === "Delete" || e.key === "Backspace") selKey ? delKey() : editing() && pe.n >= 0 ? delPoint() : cur() && remove(cur());

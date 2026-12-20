@@ -230,7 +230,7 @@ const TOOLS = [
       return [{ type: "image", data, mimeType: type }, ...text("Reference set: work toward this. The critiques will compare against it.")];
     } },
   { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the canvas, or relative to the parent's centre).",
-    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text", "camera", "instance"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
+    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text", "camera", "instance", "group"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const it of a.layers) {

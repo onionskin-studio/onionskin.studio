@@ -1,6 +1,6 @@
 import { Atom } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Component, MousePointer2, Spline } from "lucide-react";
+import { Component, Group, MousePointer2, Spline, Trash2, Ungroup } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -86,9 +86,10 @@ function FontNote({ doc, L }) {
 function ComponentBox({ s, L }) {
   if (L.type === "camera") return null;
   const btn = "col-span-2 mt-1 h-7 text-xs";
-  if (L.type !== "instance") return L.component
+  const ug = L.type === "group" && <Button variant="outline" size="sm" className={btn} onClick={() => E.ungroup(L)}><Ungroup /> Ungroup <kbd className="ml-auto text-[10px] text-muted-foreground">⇧⌘G</kbd></Button>;
+  if (L.type !== "instance") return <>{ug}{L.component
     ? <div className="col-span-2 mt-1 flex items-center gap-2 rounded-md bg-primary/5 px-2 py-1.5 text-xs"><Component className="size-3.5 shrink-0 text-primary" aria-hidden /><span className="flex-1">Main component: its copies follow every change</span><Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => E.unmakeComponent(L)}>Unmake</Button></div>
-    : <Button variant="outline" size="sm" className={btn} onClick={() => E.makeComponent(L)}><Component /> Make component</Button>;
+    : <Button variant="outline" size="sm" className={btn} onClick={() => E.makeComponent(L)}><Component /> Make component</Button>}</>;
   const C = s.doc.components?.[L.component], main = s.doc.layers.find((x) => x.component === L.component && x.type !== "instance");
   if (!C) return <p className="col-span-2 text-xs text-muted-foreground">This copy's component is missing.</p>;
   const o = L.overrides ?? {}, parts = C.layers.filter((c) => c.type === "text" || ["rect", "ellipse", "path"].includes(c.type));
@@ -109,6 +110,17 @@ function ComponentBox({ s, L }) {
 
 export function Inspector({ s }) {
   const L = s.cur;
+  if (s.more.length) return ( // several selected: what you can do with them together
+    <section aria-labelledby="insp-h" className="flex min-h-0 flex-1 flex-col px-3 py-3">
+      <h2 id="insp-h" className="mb-2 text-sm font-medium">{s.more.length + 1} layers selected</h2>
+      <p className="mb-3 text-xs text-muted-foreground">Drag any of them to move them together. Shift-click adds or takes one away.</p>
+      <div className="grid gap-1.5">
+        <Button variant="outline" size="sm" className="justify-start" onClick={E.group}><Group /> Group <kbd className="ml-auto text-[10px] text-muted-foreground">⌘G</kbd></Button>
+        <Button variant="outline" size="sm" className="justify-start" onClick={E.componentFromSelection}><Component /> Make component <kbd className="ml-auto text-[10px] text-muted-foreground">⌥⌘K</kbd></Button>
+        <Button variant="outline" size="sm" className="justify-start text-destructive" onClick={() => E.remove(L)}><Trash2 /> Delete all</Button>
+      </div>
+    </section>
+  );
   return (
     <section aria-labelledby="insp-h" className="flex min-h-0 flex-1 flex-col">
       <h2 id="insp-h" className="flex h-10 shrink-0 items-center px-3 text-xs font-medium text-muted-foreground"><span className="flex-1 truncate">{L ? L.name : "Inspector"}</span>

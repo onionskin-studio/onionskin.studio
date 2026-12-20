@@ -60,7 +60,7 @@ export function clean(d) {
 }
 function cleanLayers(list, max) {
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
-  const out = list.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera", "instance"].includes(L?.type)).slice(0, max).map((L) => {
+  const out = list.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera", "instance", "group"].includes(L?.type)).slice(0, max).map((L) => {
       const keys = {};
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
       for (const p in keys) if (!keys[p].length) delete keys[p];
@@ -167,9 +167,9 @@ export function outline(doc, L, t) {
 }
 // What to draw, back to front: by the depth of each layer's top ancestor (so a character keeps its own stacking), then the list order; nothing behind the camera.
 export function order(doc, t) {
-  if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden && L.type !== "instance"); // flat: the list order
+  if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden && L.type !== "instance" && L.type !== "group"); // flat: the list order (groups and instances draw through their parts)
   const D = perspective(doc), zs = new Map(), z = (L) => zs.get(L) ?? zs.set(L, view(doc, L, t)[11]).get(L), top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
-  return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && L.type !== "camera" && L.type !== "instance" && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
+  return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && !["camera", "instance", "group"].includes(L.type) && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
 }
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
 export function box(L, t, w = L.w, h = L.h) {

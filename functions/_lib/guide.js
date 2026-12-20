@@ -14,6 +14,7 @@ A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h,
 - d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
 - fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
 - z, rx, ry: depth and tilt (2.5D, guide depth).
+- group: a layer that draws nothing; what's attached to it moves, turns, scales, fades and animates with it (a card and its contents, a character's head).
 add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
 
   keys: `x, y, rotation, scale, sx, sy, opacity, fill and d can be animated: keys[prop] = [{t (seconds), value, ease}].
@@ -49,7 +50,7 @@ ${STYLE}`,
 - Perspective distance is 1.5× the canvas's longer side. Big tilts are approximate (no keystone across one layer), so keep a tilted layer modest in size or tilt below about 60° unless it's flipping.
 Uses: parallax layers (background z -400, foreground +150, then pan the camera's x), cards fanning or flipping, a slow orbit for an establishing shot, UI cards tilting toward the pointer. export_css carries z and tilt (the camera isn't exported).`,
   components: `Components make a design system: a main component is a layer plus what is attached to it (a button: its rect and label; a card; a nav; a character's head), and instances are copies that follow it. Change the main (shape, colour, motion) and every copy updates, on every page of the file.
-- make_component layer: makes it a main (returns its component id and its parts' ids). Build it first with add_layers (the top layer with the others attached), then make it.
+- make_component layer: makes it a main (returns its component id and its parts' ids). Build it first with add_layers: a top layer with the others attached, or a group (type "group": draws nothing, x/y its origin) with the parts attached to it.
 - A copy: add_layers type "instance", props component (the id), x/y (where its top layer's centre goes), scale/rotation/opacity like any layer, start (s: its motion starts later, for staggering a list), overrides {partId: {text, fill, hidden}} for what differs ("Start free" vs "Watch a critique").
 - get_scene lists the scene's components and their parts. Delete a copy with remove_layers; the user can also detach one into plain layers.
 Use components for anything that repeats (buttons, cards, list rows, nav items, icons) and keep the variants as overrides, so one fix to the main lands everywhere.`,
