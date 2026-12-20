@@ -69,7 +69,8 @@ export function simulate(doc, id, kind, o = {}) {
       out = [];
       for (const t of ts) {
         const [a0, a1, a2] = [t - dt, t, t + dt].map((s) => pivotAt(doc.loop ? ((s % D) + D) % D : clamp(s, 0, D)));
-        const ax = (a2[0] - 2 * a1[0] + a0[0]) / (dt * dt), ay = (a2[1] - 2 * a1[1] + a0[1]) / (dt * dt), alpha = (a2[2] - 2 * a1[2] + a0[2]) / (dt * dt);
+        const jump = Math.max(Math.hypot(a2[0] - a1[0], a2[1] - a1[1]), Math.hypot(a1[0] - a0[0], a1[1] - a0[1])) > 0.15 * Math.max(doc.w, doc.h); // a cut (walking off one side, back in from the other at the loop): not a push
+        const [ax, ay, alpha] = jump ? [0, 0, 0] : [(a2[0] - 2 * a1[0] + a0[0]) / (dt * dt), (a2[1] - 2 * a1[1] + a0[1]) / (dt * dt), (a2[2] - 2 * a1[2] + a0[2]) / (dt * dt)];
         const ang = a1[2] + ((at(L, "rotation", t) + th) * Math.PI) / 180, rx = cx - (L.px ?? 0), ry = cy - (L.py ?? 0); // pivot → the part's middle, in the world
         const wx = rx * Math.cos(ang) - ry * Math.sin(ang), wy = rx * Math.sin(ang) + ry * Math.cos(ang), r2 = Math.max(100, wx * wx + wy * wy);
         const acc = -k * th - c * om + gain * ((-(wx * ay - wy * ax) / r2 - alpha) * 180) / Math.PI; // inertia: it stays put as its joint is pushed or turned
