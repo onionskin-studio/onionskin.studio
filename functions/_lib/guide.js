@@ -8,7 +8,7 @@ export const GUIDE = {
 A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h, rotation (degrees), scale, opacity (0-1), fill/stroke (#rrggbb), strokeWidth, hidden.
 - sx/sy: squash and stretch along its own axes (1 = none); keep the volume (sx·sy ≈ 1).
 - px/py: the pivot, in its own coordinates: it turns and scales about (px, py), e.g. an arm's shoulder end, a body's feet.
-- parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it.
+- parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it; its opacity multiplies with the parent's (fade a card and its label fades too).
 - text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
 - fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
 - z, rx, ry: depth and tilt (2.5D, guide depth).

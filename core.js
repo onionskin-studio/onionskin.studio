@@ -90,6 +90,8 @@ function world(doc, L, t, depth = 0) {
   const P = L.parent && depth < 20 && doc.layers.find((p) => p.id === L.parent);
   return P ? mul3(world(doc, P, t, depth + 1), own) : own;
 }
+// How see-through it is: its own opacity times its parents' (fading a card fades its label, as in CSS and Figma).
+export function alpha(doc, L, t) { let a = 1; for (let p = L, n = 0; p && n < 20; p = p.parent && doc.layers.find((x) => x.id === p.parent), n++) a *= clamp(at(p, "opacity", t), 0, 1); return a; }
 const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden);
 function view(doc, L, t) { // the layer in the camera's view: the camera orbits about the point it looks at, which lands mid-canvas
   const C = camera(doc), m = world(doc, L, t);
@@ -150,7 +152,7 @@ export function frameSvg(doc, t) {
     if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
     const fa = `fill="${paint}"${sw}`;
     const o = outline(doc, L, t);
-    out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${clamp(at(L, "opacity", t), 0, 1)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o ? `<path d="${o}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
+    out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o ? `<path d="${o}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
       : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
       : L.type === "path" ? `<path d="${esc(at(L, "d", t))}" ${fa}/>`
       : L.type === "text" ? `<text font-family="Inter" font-weight="700" font-size="${L.size}" text-anchor="middle" dominant-baseline="central" fill="${L.fillType === "none" ? "none" : f}"${sw}>${esc(L.text)}</text>`
