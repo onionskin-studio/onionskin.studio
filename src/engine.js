@@ -946,12 +946,18 @@ async function turnOn() { // a fresh token for the agent's calls to /mcp (making
   window.anymcp?.enable?.(data);
 }
 addEventListener("anymcp:enable-request", turnOn);
-async function sync(p) { // the agent (or another tab) changed your scenes: a new one opens, edits to this one come in
-  if (home) return listScenes(), loadThumbs(); // on your scenes page they just show up there
-  const list = await listScenes(), id = p?.eventType === "INSERT" ? p.new.id : p && list.some((r) => r.id === sceneId) ? sceneId : list[0]?.id; // after an agent turn: the scene it worked on is the most recent
-  if (id && id !== sceneId) history.replaceState(null, "", "/app?s=" + id), toast(`Opened “${list.find((r) => r.id === id)?.name ?? "scene"}”`);
-  if (id) await pull(id), notify();
-  loadBoard();
+async function sync(p) { // an agent (or another tab) changed your scenes: what's in the file you're in shows at once; other files only update their lists
+  if (home) return listScenes(), loadThumbs(); // on your files page they just show up there
+  const mine = fileOf(sceneId)?.id;
+  await listScenes();
+  const row = p?.new?.id ? scenes.find((r) => r.id === p.new.id) : null;
+  if (p?.eventType === "INSERT" && row && row.file_id !== mine) // a new file elsewhere: offer it, don't jump
+    return toast(`New: “${files.find((f) => f.id === row.file_id)?.name ?? row.name}”`, { action: { label: "Open", onClick: () => openScene(row.id) } });
+  if (!p || p.new?.id === sceneId || p.old?.id === sceneId) {
+    if (scenes.some((r) => r.id === sceneId)) await pull(sceneId), notify();
+    else { const next = scenes.find((r) => r.file_id === mine) ?? null; next ? await openScene(next.id) : goHome(); } // yours was deleted
+  }
+  if (!row || row.file_id === mine) loadBoard(); // the page's other frames, redrawn
 }
 addEventListener("anymcp:changed", () => sync());
 addEventListener("anymcp:status", (e) => ((agentOn = !!e.detail?.on), notify()));
