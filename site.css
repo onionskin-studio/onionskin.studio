@@ -17,7 +17,7 @@ a { color: var(--acc); }
 .brand { display: inline-flex; align-items: center; font-weight: 700; font-size: 20px; color: var(--ink); text-decoration: none; letter-spacing: -.02em; }
 .brand span { color: var(--mute); font-weight: 500; }
 .brand .mark { display: block; width: 26px; height: 26px; margin-right: 8px; }
-.brand img.mark { width: 34.7px; height: 34.7px; margin: -4.35px 3.65px -4.35px -4.35px; } /* the intro's canvas has room around the mark for its overshoot */
+.brand .mark.intro { width: 34.7px; height: 34.7px; margin: -4.35px 3.65px -4.35px -4.35px; } /* the intro's canvas has room around the mark for its overshoot */
 
 .nav { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
 .nav .wrap { display: flex; align-items: center; gap: 20px; padding-block: 12px; }
