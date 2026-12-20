@@ -9,7 +9,7 @@ export const onRequestGet = ({ request }) => Response.json({
   jwksUrl: `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`,
   iss: `${SUPABASE_URL}/auth/v1`,
   aud: "authenticated",
-  confirm: ["delete_scene", "send_feedback"], // send_feedback: the user sees the report and says Yes first
+  confirm: ["delete_scene", "send_feedback", "add_font"], // send_feedback: the user sees the report and says Yes first
   model: "opus",
   pushJwksUrl: `${new URL(request.url).origin}/.well-known/anymcp-push.json`, // our signing key, for Telegram connects
   telegram: true,

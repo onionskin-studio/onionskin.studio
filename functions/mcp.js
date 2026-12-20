@@ -1,13 +1,13 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
 import { signedUrl } from "./_lib/sign.js";
-import { loadFonts, fontIssues, FAMILIES, ALIGNS } from "../fonts.js";
+import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
@@ -424,6 +424,49 @@ const TOOLS = [
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const L of d.layers) for (const p in L.keys) (L[p] = L.keys[p][0].value), delete L.keys[p];
       return brief(row, await save(env, row, d));
+    } },
+  { name: "fonts", description: "The fonts a text layer can use: the built-in families with their weights, and the user's own uploaded fonts (family, weight). Set one with edit_layer font/weight; add_font brings in another.", inputSchema: obj({}), annotations: RO,
+    run: async (a, { env, uid }) => {
+      const own = new Map();
+      for (const r of await db(env, `scenes?user_id=eq.${uid}&select=fonts:doc->fonts`)) for (const f of r.fonts ?? []) own.set(`${f.family} ${f.weight}`, { family: f.family, weight: f.weight });
+      return text({ builtIn: Object.entries(FAMILIES).map(([family, F]) => ({ family, weights: F.weights ?? [400, 500, 600, 700] })), yours: [...own.values()] });
+    } },
+  { name: "add_font", description: "Upload a font for the user (only one they're licensed to use on the web: ask first): a TrueType .ttf (or .otf with TrueType outlines) at an https url, up to 3 MB, as family + weight, added to the scene so text there can use it. It's stored with an unlisted public link, like fonts uploaded in the editor.",
+    inputSchema: obj({ scene: SCENE, url: { type: "string" }, family: { type: "string" }, weight: { type: "number" } }, ["url", "family"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), u = new URL(a.url);
+      if (u.protocol !== "https:") throw new Error("The font's url must be https");
+      const r = await fetch(u), buf = r.ok ? await r.arrayBuffer() : null;
+      if (!buf) throw new Error(`Couldn't download the font (${r.status})`);
+      if (buf.byteLength > 3e6) throw new Error("That font file is over 3 MB");
+      parseFont(buf); // throws a clear message for woff, CFF outlines and non-fonts
+      const family = String(a.family).trim().slice(0, 60), weight = Math.round(clamp(+a.weight || 400, 100, 900) / 100) * 100, path = `${uid}/${crypto.randomUUID()}.ttf`;
+      const up = await fetch(`${SUPABASE_URL}/storage/v1/object/fonts/${path}`, { method: "POST", headers: { apikey: env.SUPABASE_SECRET_KEY, authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`, "content-type": "font/ttf" }, body: buf });
+      if (!up.ok) throw new Error(`Couldn't store the font (${up.status})`);
+      const d = structuredClone(row.doc);
+      d.fonts = [...(d.fonts ?? []).filter((x) => !(x.family === family && x.weight === weight)), { family, weight, url: `${FONT_URL}${path}` }];
+      return brief(row, await save(env, row, d), { note: `"${family}" ${weight} added: set it on text with edit_layer font "${family}", weight ${weight}.` });
+    } },
+  { name: "organize", description: "Organize the user's work like the editor's Your files: list (projects, files, pages); new_project {name}; rename_project {project, name}; move_file {file, project or null to take it out}; rename_file {file, name}; new_page {file, name} (with one empty frame on it); rename_page {page, name}. Deleting stays with the user in the editor.",
+    inputSchema: obj({ action: { type: "string", enum: ["list", "new_project", "rename_project", "move_file", "rename_file", "new_page", "rename_page"] }, name: { type: "string" }, project: { type: ["string", "null"] }, file: { type: "string" }, page: { type: "string" } }, ["action"]),
+    run: async (a, { env, uid }) => {
+      const nm = () => { const n = String(a.name ?? "").trim().slice(0, 80); if (!n) throw new Error("Give it a name"); return n; }, q = (x) => encodeURIComponent(String(x ?? ""));
+      const patch = async (table, id, body) => { const r = await db(env, `${table}?id=eq.${q(id)}&user_id=eq.${uid}`, { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(body) }); if (!r?.length) throw new Error(`No such ${table.slice(0, -1)} of yours: ${id}`); return r[0]; };
+      const mine = async (table, id) => { const [r] = await db(env, `${table}?id=eq.${q(id)}&user_id=eq.${uid}&select=id`); if (!r) throw new Error(`No such ${table.slice(0, -1)} of yours: ${id}`); return r; };
+      switch (a.action) {
+        case "list": return text({ projects: await db(env, `projects?user_id=eq.${uid}&select=id,name&order=name`), files: await db(env, `files?user_id=eq.${uid}&select=id,name,project_id,pages(id,name)&order=name`) });
+        case "new_project": { const [p] = await db(env, "projects", { method: "POST", body: JSON.stringify({ user_id: uid, name: nm() }) }); return text({ project: p.id, name: p.name }); }
+        case "rename_project": return text(await patch("projects", a.project, { name: nm() }));
+        case "move_file": if (a.project) await mine("projects", a.project); return text(await patch("files", a.file, { project_id: a.project || null }));
+        case "rename_file": return text(await patch("files", a.file, { name: nm() }));
+        case "rename_page": return text(await patch("pages", a.page, { name: nm() }));
+        case "new_page": {
+          const f = await mine("files", a.file), [pg] = await db(env, "pages", { method: "POST", body: JSON.stringify({ user_id: uid, file_id: f.id, name: nm() }) });
+          const [sc] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: "Frame 1", file_id: f.id, page_id: pg.id, doc: { ...demo(), layers: [] } }) });
+          return text({ page: pg.id, frame: sc.id });
+        }
+      }
+      throw new Error("Unknown action");
     } },
   { name: "export_svg", description: "Production export: the scene as one animated SVG that plays exactly what the editor draws (nested layers, cameras, 3D, clips, path morphs, easing; sampled at fps), plus a static fallback (its frame at poster time). Returns two download links (valid an hour) and an embed snippet. transparent: no background; id: a prefix for every id inside (two embeds on a page never clash). Text is outlines, so no fonts are needed.",
     inputSchema: obj({ scene: SCENE, fps: { type: "number", description: "samples per second, 6-60 (default 30)" }, transparent: { type: "boolean" }, id: { type: "string", description: "id prefix, letters and digits (default os)" }, poster: { type: "number", description: "the static fallback's time in s (default 0)" } }), annotations: RO,
