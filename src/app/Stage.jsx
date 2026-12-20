@@ -44,12 +44,24 @@ export function Stage({ s }) {
       if (e.ctrlKey || e.metaKey) E.setZoom(E.view().zoom * Math.exp(-Math.max(-25, Math.min(25, e.deltaY * (e.deltaMode ? 20 : 1))) * 0.01), [e.clientX, e.clientY]); // a pinch sends small steps, a wheel notch at most ×1.28
       else E.panBy(e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, e.shiftKey && !e.deltaX ? 0 : e.deltaY);
     };
+    // touch: two fingers pinch-zoom and pan the canvas (not the whole page); one finger on the empty board pans
+    const pts = new Map(), mid = () => { const [a, b = a] = [...pts.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])]; };
+    const down = (e) => { if (e.pointerType !== "touch" || (!pts.size && e.target.closest("button, canvas:not(.pointer-events-none)"))) return; pts.set(e.pointerId, [e.clientX, e.clientY]); };
+    const move = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const [x0, y0, d0] = mid(); pts.set(e.pointerId, [e.clientX, e.clientY]); const [x, y, d] = mid();
+      if (pts.size > 1 && d0) E.setZoom(E.view().zoom * (d / d0), [x, y]);
+      E.panBy(x0 - x, y0 - y);
+    };
+    const up = (e) => pts.delete(e.pointerId), stop = (e) => e.preventDefault();
     el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
+    el.addEventListener("pointerdown", down, true), el.addEventListener("pointermove", move), el.addEventListener("pointerup", up), el.addEventListener("pointercancel", up);
+    el.addEventListener("gesturestart", stop); // Safari's own page pinch
+    return () => { el.removeEventListener("wheel", wheel), el.removeEventListener("pointerdown", down, true), el.removeEventListener("pointermove", move), el.removeEventListener("pointerup", up), el.removeEventListener("pointercancel", up), el.removeEventListener("gesturestart", stop); };
   }, []);
   const hint = s.pen ? HINT.pen : s.editing ? HINT.edit : null, at = drag?.id === s.sceneId ? drag : { dx: 0, dy: 0 };
   return (
-    <section ref={boardRef} aria-label="Canvas: the page's frames" className="relative min-h-0 overflow-hidden bg-stage [background-image:radial-gradient(var(--border)_1px,transparent_1px)] [background-size:16px_16px] max-md:order-1 max-md:h-[62vh]">
+    <section ref={boardRef} aria-label="Canvas: the page's frames" className="relative min-h-0 touch-none overflow-hidden bg-stage [background-image:radial-gradient(var(--border)_1px,transparent_1px)] [background-size:16px_16px] max-md:order-1 max-md:h-[62vh]">
       <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${s.pan[0]}px, ${s.pan[1]}px) scale(${s.zoom})` }}>
         {frames.filter((r) => r.id !== s.sceneId && s.board[r.id]).map((r) => <Other key={r.id} r={r} d={s.board[r.id]} t={Math.min(still, s.board[r.id].duration)} drag={drag} />)}
         <LayerMenu s={s}><canvas ref={ref} width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; the corner handle scales and the top handle rotates. Double-click a path to edit its points."
