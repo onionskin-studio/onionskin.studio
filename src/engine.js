@@ -623,7 +623,8 @@ addEventListener("anymcp:changed", () => sync());
 addEventListener("anymcp:status", (e) => ((agentOn = !!e.detail?.on), notify()));
 export { turnOn };
 export const connectedApps = async () => (await sb.rpc("connected_apps")).data ?? [];
-export const disconnectApp = (name) => sb.rpc("token_revoke", { name: `oauth:${name}` });
+export const disconnectApp = (name) => sb.rpc("token_revoke", { name });
+export const newToken = async (name) => { const { data, error } = await sb.rpc("token_create", { name: `token:${name}` }); if (error) toast(error.message); return data; }; // shown once
 export const turnOff = async () => { await window.anymcp?.disable?.(), await sb.rpc("token_revoke", { name: "anymcp" }); };
 
 rebuild();
