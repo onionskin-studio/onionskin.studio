@@ -27,7 +27,7 @@ export function Toolbar({ s }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile);
+  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile), page = E.pageOf(s.sceneId);
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
       <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
@@ -37,11 +37,11 @@ export function Toolbar({ s }) {
       </a></h1>
       {studio && ( // the scene's name up top, like a file name: switch scenes or start one
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-80 max-md:max-w-40"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{theFile?.name ?? "File"}</span>{pages.length > 1 && <span className="truncate text-muted-foreground max-md:hidden">/ {scene?.name}</span>}<ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-80 max-md:max-w-40"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{theFile?.name ?? "File"}</span>{pages.length > 1 && <span className="truncate text-muted-foreground max-md:hidden">/ {page?.name}</span>}<ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Pages in {theFile?.name ?? "this file"}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={s.sceneId ?? ""} onValueChange={E.openScene}>
-              {pages.map((r) => <DropdownMenuRadioItem key={r.id} value={r.id}><span className="truncate">{r.name}</span></DropdownMenuRadioItem>)}
+            <DropdownMenuRadioGroup value={page?.id ?? ""} onValueChange={(id) => E.openPage(pages.find((p) => p.id === id))}>
+              {pages.map((p) => <DropdownMenuRadioItem key={p.id} value={p.id}><span className="truncate">{p.name}</span></DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
             <DropdownMenuItem onSelect={E.addPage}><Plus /> New page</DropdownMenuItem>
             <DropdownMenuSeparator />

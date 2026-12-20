@@ -18,7 +18,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type === "instance") { const C = doc.components?.[L.component]; return [C?.w || 100, C?.h || 100]; } if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -72,16 +72,23 @@ const DPR = Math.min(2, devicePixelRatio || 1);
 // K: scene px per screen px, so handles and outlines stay the same size on screen at any zoom.
 let zoom = 1, pan = [0, 0], RES = DPR, K = 1;
 export const view = () => ({ zoom, pan });
+// The board: the page's frames laid out in scene px ("world"), seen at zoom, shifted by pan (screen px from the board's top-left).
+let boardEl = null;
+export const attachBoard = (el) => (boardEl = el);
+const setView = (z, p) => { (zoom = clamp(z, 0.05, 16)), (pan = p), (RES = clamp(DPR * zoom, 0.25, 4096 / Math.max(doc.w, doc.h))), paint(), notify(); };
 export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the middle)
-  const box = cv?.parentElement?.getBoundingClientRect(), nz = clamp(z, 0.1, 16);
+  const box = boardEl?.getBoundingClientRect(), nz = clamp(z, 0.05, 16);
   if (!box) return;
-  const c = [box.left + box.width / 2, box.top + box.height / 2], m = at ?? c;
-  pan = pan.map((p, i) => m[i] - c[i] - (nz * (m[i] - c[i] - p)) / zoom);
-  if (nz === 1 && !at) pan = [0, 0];
-  (zoom = nz), (RES = Math.min(DPR * Math.max(1, zoom), 4096 / Math.max(doc.w, doc.h))), paint(), notify();
+  const m = at ?? [box.left + box.width / 2, box.top + box.height / 2], o = [box.left, box.top];
+  setView(nz, pan.map((p, i) => m[i] - o[i] - (nz * (m[i] - o[i] - p)) / zoom));
 }
 export const panBy = (dx, dy) => ((pan = [pan[0] - dx, pan[1] - dy]), notify());
-export const fit = () => ((zoom = 1), (pan = [0, 0]), (RES = DPR), paint(), notify());
+function fitBox(x0, y0, x1, y1) { const box = boardEl?.getBoundingClientRect(); if (!box) return; const z = Math.min((box.width - 64) / (x1 - x0), (box.height - 64) / (y1 - y0), 2); setView(z, [(box.width - (x1 - x0) * z) / 2 - x0 * z, (box.height - (y1 - y0) * z) / 2 - y0 * z]); }
+export const fit = () => { const r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; fitBox(r.bx, r.by, r.bx + doc.w, r.by + doc.h); }; // the frame you're editing
+export const fitAll = () => { // every frame on the page
+  const fs = framesOf(pageOf()).map((r) => { const d = r.id === sceneId ? doc : board[r.id]; return d && [r.bx, r.by, r.bx + d.w, r.by + d.h]; }).filter(Boolean);
+  fs.length ? fitBox(Math.min(...fs.map((b) => b[0])), Math.min(...fs.map((b) => b[1])), Math.max(...fs.map((b) => b[2])), Math.max(...fs.map((b) => b[3]))) : fit();
+};
 export function attach(canvas) { // the stage canvas, once React has made it
   (cv = canvas), (g = cv.getContext("2d")), (cv.width = 640 * RES), (cv.height = 400 * RES);
   Object.assign(cv, { onpointerdown: onDown, onpointermove: onMove, onpointerup: onUp, onpointercancel: onUp, ondblclick: onDbl, onpointerleave: () => brush && ((brush.at = null), paint()) });
@@ -91,7 +98,7 @@ const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.durat
 function handles(L) { // the selection box's corners and handles, on the canvas
   const m = matrix(doc, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
   const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
-  return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
+  return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28 * K, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
 }
 function paint() {
   if (!g) return;
@@ -508,6 +515,7 @@ addEventListener("keydown", (e) => {
   if (mod && (k === "=" || k === "+")) e.preventDefault(), setZoom(zoom * 1.25);
   else if (mod && k === "-") e.preventDefault(), setZoom(zoom / 1.25);
   else if (mod && k === "0") e.preventDefault(), fit();
+  else if (mod && k === "1") e.preventDefault(), fitAll();
   else if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
@@ -643,7 +651,7 @@ async function fromLink() {
 
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
-let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], project = new URLSearchParams(location.search).get("p"), agentOn = false, viewer = false;
+let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = false, viewer = false;
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 let mainsJSON = "";
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
@@ -656,7 +664,7 @@ async function cloudSave() { // the user's edit: saved, and the agent's critique
   const m = mainsOf(doc), mj = JSON.stringify(m), here = sceneId;
   if (mj === mainsJSON || !Object.keys(m).length) return;
   mainsJSON = mj;
-  for (const r of pagesOf(fileOf(here)).filter((x) => x.id !== here)) { // the file's other pages get the changed components
+  for (const r of scenes.filter((x) => x.file_id === fileOf(here)?.id && x.id !== here)) { // the file's other frames get the changed components
     const { data } = await sb.from("scenes").select("doc").eq("id", r.id).single(), c = { ...data?.doc?.components, ...m };
     if (data?.doc && JSON.stringify(c) !== JSON.stringify(data.doc.components)) await sb.from("scenes").update({ doc: { ...data.doc, components: c } }).eq("id", r.id);
   }
@@ -678,9 +686,9 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   if (touch) await sb.from("scenes").update({ opened_at: new Date().toISOString() }).eq("id", id); // opened, not edited: the agent works on the scene you last opened
 }
 async function listScenes() { // every page (scene), with the files and projects they live in
-  const [a, b, c] = await Promise.all([sb.from("scenes").select("id,name,file_id,updated_at,opened_at,share").order("opened_at", { ascending: false }),
-    sb.from("files").select("id,name,project_id,created_at"), sb.from("projects").select("id,name").order("name")]);
-  return (scenes = a.data ?? []), (files = b.data ?? []), (projects = c.data ?? []), notify(), scenes;
+  const [a, b, c, d] = await Promise.all([sb.from("scenes").select("id,name,file_id,page_id,bx,by,updated_at,opened_at,share").order("opened_at", { ascending: false }),
+    sb.from("files").select("id,name,project_id,created_at"), sb.from("projects").select("id,name").order("name"), sb.from("pages").select("id,name,file_id,created_at")]);
+  return (scenes = a.data ?? []), (files = b.data ?? []), (projects = c.data ?? []), (pages = d.data ?? []), notify(), scenes;
 }
 async function signedIn(session) {
   const u = session?.user;
@@ -693,7 +701,7 @@ async function signedIn(session) {
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
   const want = new URLSearchParams(location.search).get("s") ?? mineShared, id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
-  if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), listScenes();
+  if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), await listScenes(), loadBoard();
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   subscribe_(), loadBar();
 }
@@ -703,7 +711,7 @@ export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {
   if (location.pathname + location.search !== "/app?s=" + id) history.pushState(null, "", "/app?s=" + id);
-  (settings = home = false), notify(), await pull(id, true), listScenes();
+  (settings = home = false), notify(), await pull(id, true), await listScenes(), loadBoard();
 };
 export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
 export const goHome = async () => {
@@ -728,13 +736,49 @@ export const newScene = async (name, ex) => {
 };
 // ---- files (pages inside) and projects (files inside), like Figma ----
 export const fileOf = (id = sceneId) => files.find((f) => f.id === scenes.find((r) => r.id === id)?.file_id);
-export const pagesOf = (f) => scenes.filter((r) => r.file_id === f?.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); // Page 2 before Page 10
-export const openFile = (f) => { const ps = scenes.filter((r) => r.file_id === f.id); ps.length && openScene(ps[0].id); }; // its last-opened page
+// A file has pages; a page is a board of frames (each frame a scene, at bx, by, with its own size, layers and timeline).
+export const pagesOf = (f) => pages.filter((p) => p.file_id === f?.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+export const pageOf = (id = sceneId) => pages.find((p) => p.id === scenes.find((r) => r.id === id)?.page_id);
+export const framesOf = (p) => scenes.filter((r) => r.page_id === p?.id).sort((a, b) => a.bx - b.bx || a.by - b.by);
+export const openPage = (p) => { const r = scenes.find((x) => x.page_id === p.id); r && openScene(r.id); }; // its last-opened frame
+const blank = () => ({ ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), ...(doc.components && { components: doc.components }), layers: [] }); // same size, the file's components
 export const addPage = async () => {
-  const f = fileOf(), n = pagesOf(f).length + 1;
-  const { data, error } = await sb.from("scenes").insert({ name: `Page ${n}`, file_id: f.id, doc: { ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), ...(doc.components && { components: doc.components }), layers: [] } }).select("id").single();
-  error ? toast(error.message) : openScene(data.id);
+  const f = fileOf(), { data: pg, error } = await sb.from("pages").insert({ file_id: f.id, name: `Page ${pagesOf(f).length + 1}` }).select("id").single();
+  if (error) return toast(error.message);
+  const { data } = await sb.from("scenes").insert({ name: "Frame 1", file_id: f.id, page_id: pg.id, doc: blank() }).select("id").single();
+  data && openScene(data.id);
 };
+export const addFrame = async () => {
+  const p = pageOf(), { data, error } = await sb.from("scenes").insert({ name: `Frame ${framesOf(p).length + 1}`, file_id: p.file_id, page_id: p.id, doc: blank() }).select("id").single();
+  error ? toast(error.message) : openScene(data.id); // the database puts it right of the others
+};
+export const renamePage = async (p) => { const name = await ask("Rename the page", p.name); if (name && name !== p.name) await sb.from("pages").update({ name }).eq("id", p.id), listScenes(); };
+export const deletePage = async (p) => {
+  const others = pagesOf(files.find((f) => f.id === p.file_id)).filter((x) => x.id !== p.id);
+  if (!others.length) return toast("A file needs at least one page");
+  if (!(await sure(`Delete the page “${p.name}” and its ${framesOf(p).length} frame(s)? This can't be undone.`, { ok: "Delete", danger: true }))) return;
+  const { error } = await sb.from("pages").delete().eq("id", p.id);
+  if (error) return toast(error.message);
+  await listScenes();
+  if (pageOf() === undefined || p.id === scenes.find((r) => r.id === sceneId)?.page_id) openPage(others[0]);
+};
+export async function placeFrame(id, bx, by) { // dragged on the board
+  const r = scenes.find((x) => x.id === id);
+  if (!r) return;
+  (r.bx = Math.round(bx)), (r.by = Math.round(by)), notify();
+  const { error } = await sb.from("scenes").update({ bx: r.bx, by: r.by }).eq("id", id);
+  if (error) toast(error.message);
+}
+// The page's other frames, to draw on the board around the one being edited
+let board = {};
+async function loadBoard() {
+  const ids = framesOf(pageOf()).map((r) => r.id).filter((id) => id !== sceneId);
+  if (!ids.length) return (board = {}), notify();
+  const { data } = await sb.from("scenes").select("id,doc").in("id", ids), b = {};
+  for (const x of data ?? []) { const d = clean(x.doc); if (d) await fontsLoaded(d), (b[x.id] = d); }
+  (board = b), notify();
+}
+export const frameSvg_ = (d, t) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, t));
 const ask = async (what, now) => (await askFor(what, now, { ok: "Save" }))?.trim().slice(0, 80);
 export const renameFile = async (f) => { const name = await ask("Rename the file", f.name); if (name && name !== f.name) await sb.from("files").update({ name }).eq("id", f.id), listScenes(); };
 export const moveFile = async (f, pid) => { const { error } = await sb.from("files").update({ project_id: pid }).eq("id", f.id); error ? toast(error.message) : (listScenes(), toast(pid ? `Moved to ${projects.find((p) => p.id === pid)?.name}` : "Moved out of the project")); };
@@ -755,23 +799,24 @@ export const newProject = async () => { const name = await ask("Name the project
 export const renameProject = async (p) => { const name = await ask("Rename the project", p.name); if (name && name !== p.name) await sb.from("projects").update({ name }).eq("id", p.id), listScenes(); };
 export const deleteProject = async (p) => { if (await sure(`Delete the project “${p.name}”? Its files stay, outside any project.`, { ok: "Delete", danger: true })) await sb.from("projects").delete().eq("id", p.id), project === p.id && openProject(null), listScenes(); };
 export const renameScene = async (r) => {
-  const name = (await askFor("Rename the page", r.name, { ok: "Save" }))?.trim();
+  const name = (await askFor("Rename the frame", r.name, { ok: "Save" }))?.trim();
   if (!name || name === r.name) return;
   const { error } = await sb.from("scenes").update({ name: name.slice(0, 80) }).eq("id", r.id);
   error ? toast(error.message) : listScenes();
 };
 export const duplicateScene = async (r) => {
   const { data } = await sb.from("scenes").select("doc,ref").eq("id", r.id).single();
-  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref, file_id: r.file_id }); // a page's copy, in the same file
+  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref, file_id: r.file_id, page_id: r.page_id }); // a frame's copy, beside it
+  if (!error) await listScenes(), loadBoard();
   error ? toast(error.message) : (listScenes(), loadThumbs());
 };
-export const deleteScene = async (r) => { // a page; the file goes with its last one
-  const rest = scenes.filter((x) => x.file_id === r.file_id && x.id !== r.id);
-  if (!(await sure(rest.length ? `Delete the page “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only page: delete the file? This can't be undone.`, { ok: "Delete", danger: true }))) return;
+export const deleteScene = async (r) => { // a frame; its page goes with its last one, the file with its last page
+  const rest = scenes.filter((x) => x.file_id === r.file_id && x.id !== r.id).sort((a, b) => (a.page_id === r.page_id ? -1 : 1) - (b.page_id === r.page_id ? -1 : 1));
+  if (!(await sure(rest.length ? `Delete the frame “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only frame: delete the file? This can't be undone.`, { ok: "Delete", danger: true }))) return;
   const { error } = await sb.from("scenes").delete().eq("id", r.id);
   if (error) return toast(error.message);
   if (sceneId === r.id) return (sceneId = null), rest.length ? openScene(rest[0].id) : goHome();
-  listScenes();
+  await listScenes(), loadBoard();
 };
 function loadBar() {
   window.anymcp = Object.assign(window.anymcp || {}, { token: async () => (await sb.auth.getSession()).data.session?.access_token ?? null });
@@ -791,6 +836,7 @@ async function sync(p) { // the agent (or another tab) changed your scenes: a ne
   const list = await listScenes(), id = p?.eventType === "INSERT" ? p.new.id : p && list.some((r) => r.id === sceneId) ? sceneId : list[0]?.id; // after an agent turn: the scene it worked on is the most recent
   if (id && id !== sceneId) history.replaceState(null, "", "/app?s=" + id), toast(`Opened “${list.find((r) => r.id === id)?.name ?? "scene"}”`);
   if (id) await pull(id), notify();
+  loadBoard();
 }
 addEventListener("anymcp:changed", () => sync());
 addEventListener("anymcp:status", (e) => ((agentOn = !!e.detail?.on), notify()));

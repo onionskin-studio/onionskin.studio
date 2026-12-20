@@ -56,7 +56,7 @@ export function Home({ s }) {
                     {s.thumbs[top.id] ? <img src={s.thumbs[top.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
                   </div>
                   <p className="mt-2 truncate pr-8 text-sm font-medium">{f.name}</p>
-                  <p className="pr-8 text-xs text-muted-foreground">{ps.length > 1 && `${ps.length} pages · `}Edited {ago(edited)}{Date.parse(opened) - Date.parse(edited) > 60e3 && ` · opened ${ago(opened)}`}</p>
+                  <p className="pr-8 text-xs text-muted-foreground">{ps.length > 1 && `${ps.length} frames · `}Edited {ago(edited)}{Date.parse(opened) - Date.parse(edited) > 60e3 && ` · opened ${ago(opened)}`}</p>
                 </button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>

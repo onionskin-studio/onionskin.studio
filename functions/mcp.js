@@ -180,8 +180,8 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 const TOOLS = [
   { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", description: `${Object.keys(GUIDE).join(", ")}; any other word lists the topics, including ones added since this chat began` } }, ["topic"]), annotations: RO,
     run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
-  { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first: each is a page of a file (files can sit in projects), with when it was opened and last edited.", inputSchema: obj({}), annotations: RO,
-    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=opened_at.desc&select=id,name,opened_at,updated_at,file:files(id,name,project:projects(name))`)) },
+  { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first: each is a frame on a page of a file (files can sit in projects), at bx/by on the page's board, with when it was opened and last edited.", inputSchema: obj({}), annotations: RO,
+    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=opened_at.desc&select=id,name,opened_at,updated_at,bx,by,page:pages(id,name),file:files(id,name,project:projects(name))`)) },
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
@@ -190,17 +190,17 @@ const TOOLS = [
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
       return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
-  { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file, or with file a new page in that file (another option of a wireframe, another screen of a site). example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
-    inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a page of it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
+  { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
+    inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a frame on its first page" }, page: { type: "string", description: "a page id (list_scenes): add the scene as a frame on it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
     run: async (a, { env, uid }) => {
       const d = a.example ? EXAMPLES[a.example].doc() : a.demo ? demo() : { ...demo(), layers: [] };
-      if (a.file) { // a new page starts with the file's components
-        const sib = await db(env, `scenes?file_id=eq.${encodeURIComponent(a.file)}&user_id=eq.${uid}&select=doc`).catch(() => []);
+      if (a.file || a.page) { // a new frame starts with the file's components
+        const sib = await db(env, `scenes?${a.page ? `page_id=eq.${encodeURIComponent(a.page)}` : `file_id=eq.${encodeURIComponent(a.file)}`}&user_id=eq.${uid}&select=doc`).catch(() => []);
         const c = Object.assign({}, ...sib.map((r) => r.doc?.components ?? {}));
         if (Object.keys(c).length) d.components = c;
       }
-      const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d, ...(a.file && { file_id: a.file }) }) }); // no file: the database makes one
-      return text({ created: row.id, name: row.name, file: row.file_id });
+      const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d, ...(a.file && { file_id: a.file }), ...(a.page && { page_id: a.page }) }) }); // no file: the database makes one (and a page); a frame lands right of the page's others
+      return text({ created: row.id, name: row.name, file: row.file_id, page: row.page_id });
     } },
   { name: "apply_motion", description: 'Key a proven motion preset onto a rig instead of guessing timings. guide "motions" lists each with its roles. roles: role → layer id (or ids).',
     inputSchema: obj({ scene: SCENE, motion: { type: "string", enum: Object.keys(MOTIONS) }, roles: { type: "object", additionalProperties: { type: ["string", "array"], items: { type: "string" } } }, at: { type: "number", description: "start, seconds (default 0)" }, size: { type: "number", description: "default 1" } }, ["motion", "roles"]),

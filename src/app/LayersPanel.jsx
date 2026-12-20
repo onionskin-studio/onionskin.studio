@@ -7,26 +7,35 @@ import * as E from "@/engine";
 const ICON = { rect: Square, ellipse: Circle, path: Spline, text: Type, image: Image, camera: Video, instance: Component };
 const depth = (doc, L) => { let n = 0; for (let p = L; p?.parent && n < 6; p = doc.layers.find((x) => x.id === p.parent)) n++; return n; };
 
+const Row = ({ on, name, open, rename, more, label }) => (
+  <li className={cn("group flex h-7 items-center rounded-md pr-1 text-sm", on ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted")}>
+    <button type="button" aria-current={on ? "page" : undefined} onClick={() => !on && open()} onDoubleClick={rename} className="h-full min-w-0 flex-1 truncate rounded-md pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">{name}</button>
+    <div className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <Button variant="ghost" size="icon-xs" aria-label={`Rename ${label}`} onClick={rename}><Pencil /></Button>{more}
+    </div>
+  </li>
+);
+const Section = ({ id, title, add, addLabel, children }) => (
+  <nav aria-labelledby={id} className="shrink-0 border-b pb-1.5">
+    <h2 id={id} className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">{title} <Button variant="ghost" size="icon-xs" aria-label={addLabel} onClick={add}><Plus /></Button></h2>
+    <ul className="max-h-36 overflow-y-auto px-1.5">{children}</ul>
+  </nav>
+);
+
 export function LayersPanel({ s }) {
-  const list = [...s.doc.layers].reverse(), pages = E.pagesOf(E.fileOf(s.sceneId));
+  const list = [...s.doc.layers].reverse(), page = E.pageOf(s.sceneId), pages = E.pagesOf(E.fileOf(s.sceneId)), frames = E.framesOf(page);
   return (
     <aside aria-labelledby="layers-h" className="flex min-h-0 flex-1 flex-col border-r bg-card">
-      {pages.length > 0 && <nav aria-labelledby="pages-h" className="shrink-0 border-b pb-1.5">{/* the file's pages: options of a wireframe, a site's screens */}
-        <h2 id="pages-h" className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">
-          Pages <Button variant="ghost" size="icon-xs" aria-label="Add a page" onClick={E.addPage}><Plus /></Button>
-        </h2>
-        <ul className="max-h-40 overflow-y-auto px-1.5">
-          {pages.map((r) => { const on = r.id === s.sceneId; return (
-            <li key={r.id} className={cn("group flex h-7 items-center rounded-md pr-1 text-sm", on ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted")}>
-              <button type="button" aria-current={on ? "page" : undefined} onClick={() => !on && E.openScene(r.id)} onDoubleClick={() => E.renameScene(r)} className="h-full min-w-0 flex-1 truncate rounded-md pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">{r.name}</button>
-              <div className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                <Button variant="ghost" size="icon-xs" aria-label={`Rename ${r.name}`} onClick={() => E.renameScene(r)}><Pencil /></Button>
-                <Button variant="ghost" size="icon-xs" aria-label={`Duplicate ${r.name}`} onClick={() => E.duplicateScene(r)}><Copy /></Button>
-                <Button variant="ghost" size="icon-xs" aria-label={`Delete ${r.name}`} onClick={() => E.deleteScene(r)}><Trash2 /></Button>
-              </div>
-            </li>); })}
-        </ul>
-      </nav>}
+      {page && <>{/* the file's pages, then the frames on this one (each frame: its own size, layers and timeline) */}
+        <Section id="pages-h" title="Pages" add={E.addPage} addLabel="Add a page">
+          {pages.map((p) => <Row key={p.id} on={p.id === page.id} name={p.name} label={p.name} open={() => E.openPage(p)} rename={() => E.renamePage(p)}
+            more={<Button variant="ghost" size="icon-xs" aria-label={`Delete ${p.name}`} onClick={() => E.deletePage(p)}><Trash2 /></Button>} />)}
+        </Section>
+        <Section id="frames-h" title="Frames" add={E.addFrame} addLabel="Add a frame">
+          {frames.map((r) => <Row key={r.id} on={r.id === s.sceneId} name={r.name} label={r.name} open={() => E.openScene(r.id)} rename={() => E.renameScene(r)}
+            more={<><Button variant="ghost" size="icon-xs" aria-label={`Duplicate ${r.name}`} onClick={() => E.duplicateScene(r)}><Copy /></Button><Button variant="ghost" size="icon-xs" aria-label={`Delete ${r.name}`} onClick={() => E.deleteScene(r)}><Trash2 /></Button></>} />)}
+        </Section>
+      </>}
       {Object.keys(s.doc.components ?? {}).length > 0 && <nav aria-labelledby="comps-h" className="shrink-0 border-b pb-1.5">{/* the file's components: place a copy */}
         <h2 id="comps-h" className="flex h-9 items-center pl-3 text-xs font-medium text-muted-foreground">Components</h2>
         <ul className="max-h-32 overflow-y-auto px-1.5">
