@@ -102,6 +102,8 @@ export function mainsOf(doc) {
   }
   return out;
 }
+// still: the copy plays its component's motion up to that moment, then holds that pose (a logo in a nav: its intro, then it stays, never its exit)
+const stopAt = (ks, still) => (Number.isFinite(still) ? [...ks.filter((k) => k.t < still), { t: still, value: sample(ks, still), ease: "linear" }] : ks);
 // The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
 export function expand(doc, depth = 0) {
   if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return doc;
@@ -112,8 +114,7 @@ export function expand(doc, depth = 0) {
     if (!C) continue;
     const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
     for (const c of C.layers) layers.push({ ...c, ...o[c.id], id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
-      keys: Number.isFinite(I.still) ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, [{ t: 0, value: sample(ks, I.still), ease: "linear" }]])) // still: one pose, no motion (a logo in a nav)
-        : dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, ks.map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
+      keys: Number.isFinite(I.still) || dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, stopAt(ks, I.still).map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
   }
   return expand({ ...doc, layers }, depth + 1); // a component can hold copies of others (a logo in a nav): unpack those too
 }

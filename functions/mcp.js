@@ -171,7 +171,7 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   angle: { type: "number" },
   gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
   blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" },
-  component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "a copy shown frozen at this time of its component's motion" }, fixed: { type: "boolean" }, clip: { type: "boolean" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
+  component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -516,7 +516,7 @@ const TOOLS = [
       if (a.unpublish) return await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: null }) }), text(share ? "Unpublished: the link no longer works." : "It wasn't published.");
       const slug = share ?? [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
       if (!share) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: slug }) });
-      return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished). To put it on a web page: <img src="${origin}/embed/${slug}" alt="…"> (a looping animated SVG that follows edits; ?still=<s> gives one frame)`);
+      return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished). To put it on a web page: <img src="${origin}/embed/${slug}" alt="…"> (a looping animated SVG that follows edits; ?still gives its resting frame)`);
     } },
   { name: "send_feedback", description: "Send the Onionskin team feedback from the user: a bug, an idea, an answer to our news. Draft it in the user's words with what's needed to act on it (what they did, what happened, what they expected), show it to them, and only send it after their Yes. Never include anything they didn't approve.", inputSchema: obj({ text: { type: "string", maxLength: 5000 } }, ["text"]),
     run: async (a, { env, uid }) => {

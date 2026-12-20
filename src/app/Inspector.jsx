@@ -102,8 +102,8 @@ function ComponentBox({ s, L }) {
       <span className="text-xs text-muted-foreground">s</span>
     </div>
     <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1" title="Show the component frozen at this moment of its motion (empty: it plays), e.g. a logo in a nav">
-      <span className="text-xs text-muted-foreground">Still at</span>
-      <Input type="number" step="0.1" min="0" placeholder="plays" value={L.still ?? ""} onChange={(e) => E.setStill(L, e.target.value)} aria-label="Still at (seconds; empty plays the motion)" className="h-7 rounded-md px-2 text-[13px] shadow-none md:text-[13px]" />
+      <span className="text-xs text-muted-foreground">Stops at</span>
+      <Input type="number" step="0.1" min="0" placeholder="plays" value={L.still ?? ""} onChange={(e) => E.setStill(L, e.target.value)} aria-label="Stops at (seconds: plays its motion until then, then holds; empty plays it all)" className="h-7 rounded-md px-2 text-[13px] shadow-none md:text-[13px]" />
       <span className="text-xs text-muted-foreground">s</span>
     </div>
     {parts.map((c) => (
