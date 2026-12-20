@@ -17,6 +17,7 @@ if (!location.hash.startsWith("#d=") && !/[?&]code=/.test(location.search) && !O
     <button data-add="rect">▭ Rectangle</button>
     <button data-add="ellipse">◯ Ellipse</button>
     <button data-add="path">〰 Path</button>
+    <button id="pen" aria-pressed="false" title="Pen: click for a corner, drag for a curve; click the first point to close, Enter to finish">✒ Pen</button>
     <button data-add="text">T Text</button>
     <label class="btn">▣ Image<input type="file" id="imgfile" accept="image/*" hidden></label>
   </div>
@@ -73,7 +74,7 @@ if (!location.hash.startsWith("#d=") && !/[?&]code=/.test(location.search) && !O
 </footer>
 
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/app.js?v=7" type="module"></script>
+<script src="/app.js?v=8" type="module"></script>
 <script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
 </body>
 </html>

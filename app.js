@@ -61,6 +61,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
 function paint() {
   draw(g, T, DPR);
   if ($("#onion").checked && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
+  if (pen) return drawPen();
   const L = cur();
   if (!L || playing || L.hidden) return;
   if (editing()) return drawPoints(L);
@@ -147,6 +148,7 @@ function hit(px, py) {
 let drag = null;
 cv.onpointerdown = (e) => {
   const [px, py] = pt(e), tol = (14 * doc.w) / cv.getBoundingClientRect().width;
+  if (pen) return penDown(Math.round(px), Math.round(py), tol), cv.setPointerCapture(e.pointerId);
   pause(), (drag = null);
   const E = editing(), ph = E && pointAt(E, px, py, tol);
   if (ph && !ph.h && e.altKey) pathAll(E, (c) => curvePoint(c, ph.n)), (ph.h = "pull"), (ph.c = toCmds(at(E, "d", T))); // Alt-drag an anchor: pull out smooth handles
@@ -161,6 +163,7 @@ cv.onpointerdown = (e) => {
   cv.setPointerCapture(e.pointerId);
 };
 cv.onpointermove = (e) => {
+  if (pen) return penMove(...pt(e).map(Math.round));
   if (!drag) return;
   const [px, py] = pt(e), d = drag, L = d.L;
   if (!d.moved) snap(), (d.moved = true);
@@ -170,13 +173,60 @@ cv.onpointermove = (e) => {
   if (d.k === "rotate") { const r = d.R + ((Math.atan2(py - d.CY, px - d.CX) - d.a0) * 180) / Math.PI; put(L, "rotation", e.shiftKey ? Math.round(r / 15) * 15 : Math.round(r)); }
   changed();
 };
-cv.onpointerup = cv.onpointercancel = () => (drag = null);
+cv.onpointerup = cv.onpointercancel = () => (drag = null) || (pen && (pen.down = false));
 cv.ondblclick = (e) => {
+  if (pen) return penDone(false);
   const [px, py] = pt(e), E = editing();
   if (!E) return editPoints(hit(px, py));
   const s = segAt(E, px, py, (10 * doc.w) / cv.getBoundingClientRect().width);
   if (s) pathAll(E, (c) => insertPoint(c, s.i, s.t)), (pe.n = anchors(toCmds(E.d)).findIndex((a) => a.i === s.i)), changed();
 };
+
+// ---- the pen: click for a corner point, drag for a smooth one; click the first point to close, Enter or double-click to finish ----
+let pen = null; // { pts: [{ x, y, ix, iy, ox, oy }] (canvas coordinates), at: the pointer, down }
+function penTool(on) {
+  if (!on) pen = null;
+  else pause(), select(null), (pen = { pts: [], at: null, down: false });
+  $("#pen").setAttribute("aria-pressed", on), (cv.style.cursor = on ? "crosshair" : ""), paint();
+}
+$("#pen").onclick = () => (pen ? penDone(false) : penTool(true));
+function penDown(x, y, tol) {
+  const P = pen.pts, f = P[0], l = P.at(-1);
+  if (P.length > 2 && Math.hypot(x - f.x, y - f.y) < tol) return penDone(true);
+  if (l && Math.hypot(x - l.x, y - l.y) < 3) return; // a double-click's second press
+  P.push({ x, y, ix: x, iy: y, ox: x, oy: y }), (pen.down = true), paint();
+}
+function penMove(x, y) {
+  const l = pen.pts.at(-1);
+  if (pen.down && l) (l.ox = x), (l.oy = y), (l.ix = 2 * l.x - x), (l.iy = 2 * l.y - y); // drag out mirrored handles
+  (pen.at = [x, y]), paint();
+}
+function penCmds(P, closed) { // canvas coordinates, shifted by -cx, -cy: a straight side where both handles sit on their points
+  const seg = (a, b) => (a.ox === a.x && a.oy === a.y && b.ix === b.x && b.iy === b.y ? ["L", b.x, b.y] : ["C", a.ox, a.oy, b.ix, b.iy, b.x, b.y]), c = [["M", P[0].x, P[0].y]];
+  for (let i = 1; i < P.length; i++) c.push(seg(P[i - 1], P[i]));
+  return closed ? [...c, seg(P.at(-1), P[0]), ["Z"]] : c;
+}
+function penDone(closed) {
+  const P = pen.pts;
+  penTool(false);
+  if (P.length < 2) return;
+  const c = penCmds(P, closed), n = c.flatMap((s) => s.slice(1)), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2);
+  const cx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), cy = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
+  for (const s of c) for (let i = 1; i < s.length; i += 2) (s[i] -= cx), (s[i + 1] -= cy);
+  add(layer("path", { x: cx, y: cy, d: fromCmds(c), ...(!closed && { fillType: "none", strokeWidth: 4, stroke: "#1a1a1a" }) })); // an open line is drawn, not filled
+}
+function drawPen() {
+  const P = pen.pts, l = P.at(-1);
+  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5);
+  if (!l) return;
+  const c = penCmds(P, false);
+  if (pen.at && !pen.down) c.push(["C", l.ox, l.oy, ...pen.at, ...pen.at]); // the next side, following the pointer
+  g.beginPath();
+  for (const s of c) s[0] === "M" ? g.moveTo(s[1], s[2]) : s[0] === "L" ? g.lineTo(s[1], s[2]) : g.bezierCurveTo(...s.slice(1));
+  g.stroke(), (g.fillStyle = "#fff");
+  if (l.ox !== l.x || l.oy !== l.y) for (const [hx, hy] of [[l.ix, l.iy], [l.ox, l.oy]]) g.beginPath(), g.moveTo(l.x, l.y), g.lineTo(hx, hy), g.stroke(), g.beginPath(), g.arc(hx, hy, 3.5, 0, 2 * Math.PI), g.fill(), g.stroke();
+  P.forEach((q, i) => { (g.fillStyle = i === 0 && P.length > 2 ? "#7b4bd6" : "#fff"), g.fillRect(q.x - 4, q.y - 4, 8, 8), g.strokeRect(q.x - 4, q.y - 4, 8, 8); });
+}
 
 // ---- a path's points (double-click it): drag anchors and handles, double-click the outline to add a point, Delete removes the selected one ----
 function editing() { const L = cur(); return pe && L?.id === pe.id && !L.hidden ? L : null; }
@@ -417,6 +467,8 @@ addEventListener("keydown", (e) => {
   const el = e.composedPath()[0]; // the real target, even inside the chat bar's shadow DOM
   if (el.getRootNode?.() !== document || el.isContentEditable || el.closest?.("input, select, textarea")) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (pen && (e.key === "Enter" || e.key === "Escape")) return e.preventDefault(), penDone(false);
+  if (pen && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), pen.pts.pop(), paint();
   if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
