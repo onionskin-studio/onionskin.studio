@@ -197,7 +197,7 @@ const TOOLS = [
       await put(`data:${type};base64,${data}`);
       return [{ type: "image", data, mimeType: type }, ...text("Reference set: work toward this. The critiques will compare against it.")];
     } },
-  { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the 640×400 canvas, or relative to the parent's centre).",
+  { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the canvas, or relative to the parent's centre).",
     inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
@@ -205,7 +205,7 @@ const TOOLS = [
         const p = it.props ?? {};
         for (const k in p) check(k, p[k]);
         if (it.id && d.layers.some((x) => x.id === it.id)) throw new Error(`There's already a layer "${it.id}"`);
-        const L = layer(it.type, { name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
+        const L = layer(it.type, { x: d.w / 2, y: d.h / 2, name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
         d.layers.push(L), parentOk(d, L);
       }
       const out = await save(env, row, d);

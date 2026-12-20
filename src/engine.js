@@ -136,7 +136,7 @@ function add(L) {
   snap(), (L.name = `${L.name[0].toUpperCase() + L.name.slice(1)} ${doc.layers.filter((l) => l.type === L.type).length + 1}`);
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
 }
-export const addShape = (type) => (pen && penTool(false), add(layer(type, type === "text" ? { text: "Hello", size: 48, fill: "#1a1a1a" } : {})));
+export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a" }) })));
 export async function addImage(f) {
   if (!f) return;
   try {
