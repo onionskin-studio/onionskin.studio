@@ -37,7 +37,7 @@ export function Settings({ s }) {
 
           <section className="border-t py-4">
             <H>Use Onionskin from Claude, ChatGPT or Cursor</H>
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Add this as a custom connector (MCP server) in the app's settings, then sign in when it asks. It can open, edit and render your scenes. Connect as many apps and computers as you like.</p>
+            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Add this as a custom connector (MCP server) in the app's settings, then sign in when it asks. It can open, edit and render your scenes. Connect as many apps and computers as you like. An agent running on a server can connect with a device code instead: it shows you a link, you click Allow.</p>
             <div className="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-3 pr-0.5">
               <code className="flex-1 truncate text-xs">{MCP}</code>
               <Button variant="ghost" size="icon-sm" aria-label="Copy the connector URL" onClick={() => navigator.clipboard.writeText(MCP).then(() => toast("Copied"))}><Copy /></Button>

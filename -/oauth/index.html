@@ -30,7 +30,8 @@ let app = null;
 try { app = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(q.client_id.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)))); } catch {}
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 const { data: { session } } = await sb.auth.getSession();
-if (!app || !Array.isArray(app.r) || !app.r.includes(q.redirect_uri) || q.response_type !== "code")
+if (location.pathname.replace(/\/$/, "") === "/link") device(); // device sign-in: an agent showed the user a code
+else if (!app || !Array.isArray(app.r) || !app.r.includes(q.redirect_uri) || q.response_type !== "code")
   say("Couldn't connect", "This link isn't a valid connection request. Start connecting again from your app.");
 else if (!session) location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 else {
@@ -50,6 +51,31 @@ else {
     if (j.redirect) ($("ask").hidden = true), say("Connected", `Taking you back to ${app.n}…`), (location.href = j.redirect);
     else say("Couldn't connect", j.error_description ?? "Something went wrong. Try again."), (btn.disabled = false);
   };
+}
+
+// /link?code=KTPW-4821: confirm the code the agent showed, then allow it; the agent's polling picks up its token.
+async function device() {
+  if (!session) return location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  const post = (body) => fetch("/oauth/device-approve", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({}));
+  const ask = async (code) => {
+    const j = await post({ user_code: code, check: true });
+    if (!j.client) return say("Couldn't connect", j.error_description ?? "Something went wrong. Try again."), form();
+    say(`Connect ${j.client}?`, `It showed you the code ${j.user_code}: check it matches. It will be able to read, edit and delete the scenes in your Onionskin account, ${session.user.email}. Only allow agents you trust.`);
+    $("ask").hidden = false;
+    $("deny").onclick = () => (($("ask").hidden = true), say("Cancelled", "Nothing was connected. You can close this tab."));
+    $("allow").onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      const k = await post({ user_code: j.user_code });
+      ($("ask").hidden = true), k.client ? say("Connected", `${k.client} is signed in and will carry on in a few seconds. You can close this tab.`) : say("Couldn't connect", k.error_description ?? "Try again.");
+    };
+  };
+  const form = () => {
+    const f = document.createElement("form");
+    f.innerHTML = `<label for="code">The code your agent showed you</label><input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" placeholder="ABCD-1234" required style="display:block;width:100%;margin:8px 0 12px;font:inherit;padding:10px;border:1px solid #ccc;border-radius:8px;text-transform:uppercase"><button class="btn primary">Continue</button>`;
+    f.onsubmit = (e) => (e.preventDefault(), f.remove(), ask(f.code.value));
+    $("ask").before(f);
+  };
+  q.code ? ask(q.code) : (say("Connect an agent", "Enter the code your agent is showing you."), form());
 }
 </script>
 </body>

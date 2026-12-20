@@ -387,7 +387,8 @@ const SHOW = new Set(["simulate", "sculpt", "apply_motion", "new_scene", "add_la
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
-const signIn = (request, id) => reply(id, { error: { code: -32001, message: "Unauthorized: sign in to Onionskin" } }, 401,
+// An agent without a browser callback is told how to connect with a device code instead.
+const signIn = (request, id) => reply(id, { error: { code: -32001, message: `Unauthorized: sign in to Onionskin. MCP apps: OAuth (see the www-authenticate header). An agent that can't receive a browser redirect: POST ${new URL(request.url).origin}/oauth/device {"client_name": "<your name>"}, show the user verification_uri_complete (they click Allow), then every \`interval\` seconds POST /oauth/token with grant_type=urn:ietf:params:oauth:grant-type:device_code and the device_code until it returns access_token; send that as Authorization: Bearer.` } }, 401,
   { "www-authenticate": `Bearer resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource"` });
 export async function onRequestPost({ request, env }) {
   let msg;
