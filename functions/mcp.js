@@ -31,7 +31,7 @@ async function filmstrip(doc, times, cellW) {
 
 // ---- the database (service key; every query is scoped to the caller's user id) ----
 async function db(env, path, init = {}) {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json", prefer: "return=representation", ...init.headers } });
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json", prefer: init.method === "PATCH" ? "return=minimal" : "return=representation", ...init.headers } }); // a PATCH needn't send the row back
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error(`The database said no (${r.status})`);
   return j;
@@ -49,16 +49,14 @@ async function userOf(request, env) {
 }
 async function load(env, uid, id) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
-  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=updated_at.desc&limit=1&select=id,name,doc,history,crit`);
+  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=updated_at.desc&limit=1&select=id,user_id,name,doc,crit`);
   if (!row) throw new Error(id ? "No such scene" : "No scenes yet: ask the user to open onionskin.studio while signed in, or call new_scene");
-  return { ...row, doc: clean(row.doc) ?? demo(), history: Array.isArray(row.history) ? row.history : [], crit: row.crit ?? {} };
+  return { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
 }
-async function save(env, row, doc, extra = {}) { // keeps the doc before as an undo step
+async function save(env, row, doc) { // the database keeps the doc before as an undo step (supabase/migrations/0005), so the history never travels through here
   const d = clean(doc);
   if (JSON.stringify(d) === JSON.stringify(row.doc)) throw new Error("That changes nothing in the scene");
-  const history = [...row.history, row.doc];
-  while (history.length > 30 || (history.length > 1 && JSON.stringify(history).length > 3e6)) history.shift();
-  await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ doc: d, history, updated_at: new Date().toISOString(), ...extra }) });
+  await db(env, "rpc/scene_save", { method: "POST", body: JSON.stringify({ sid: row.id, uid: row.user_id, new_doc: d }) });
   return d;
 }
 const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg,
@@ -293,9 +291,8 @@ const TOOLS = [
     run: (a, ctx) => critRound("motion", a, ctx) },
   { name: "undo", description: "Take back your last change to the scene (repeatable).", inputSchema: obj({ scene: SCENE }),
     run: async (a, { env, uid }) => {
-      const row = await load(env, uid, a.scene), prev = row.history.at(-1);
+      const row = await load(env, uid, a.scene), prev = await db(env, "rpc/scene_undo", { method: "POST", body: JSON.stringify({ sid: row.id, uid }) });
       if (!prev) throw new Error("Nothing to undo");
-      await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ doc: clean(prev), history: row.history.slice(0, -1), updated_at: new Date().toISOString() }) });
       return brief(row, clean(prev), { undone: true });
     } },
   { name: "start_over", description: "Remove every keyframe track, leaving each layer still where it is at t=0, to rebuild the motion from scratch.", inputSchema: obj({ scene: SCENE }),
