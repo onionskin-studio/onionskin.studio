@@ -431,6 +431,17 @@ const TOOLS = [
       if (!share) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: slug }) });
       return text(`${origin}/s/${slug} (published: it plays the latest version until unpublished)`);
     } },
+  { name: "send_feedback", description: "Send the Onionskin team feedback from the user: a bug, an idea, an answer to our news. Draft it in the user's words with what's needed to act on it (what they did, what happened, what they expected), show it to them, and only send it after their Yes. Never include anything they didn't approve.", inputSchema: obj({ text: { type: "string", maxLength: 5000 } }, ["text"]),
+    run: async (a, { env, uid }) => {
+      const body = String(a.text ?? "").trim().slice(0, 5000);
+      if (!body) throw new Error("Write the feedback first");
+      await db(env, "feedback", { method: "POST", body: JSON.stringify({ user_id: uid, text: body }) });
+      const who = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${uid}`, { headers: { apikey: env.SUPABASE_SECRET_KEY } }).then((r) => r.json()).catch(() => ({}));
+      if (env.RESEND_API_KEY && env.FEEDBACK_TO) // email the team too; the row above is the record either way
+        await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
+          body: JSON.stringify({ from: "Onionskin feedback <feedback@onionskin.studio>", to: env.FEEDBACK_TO.split(","), ...(who.email && { reply_to: who.email }), subject: `Feedback from ${who.email ?? "a user"}`, text: body }) }).catch(() => {});
+      return text("Sent to the Onionskin team. Thanks!");
+    } },
   { name: "delete_scene", description: "Delete a scene for good.", inputSchema: obj({ scene: { type: "string" } }, ["scene"]), annotations: { destructiveHint: true },
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene);
