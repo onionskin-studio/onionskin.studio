@@ -14,7 +14,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs });
 
 // ---- drawing ----
 const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
@@ -393,7 +393,7 @@ function pause() {
 export { play, pause };
 addEventListener("keydown", (e) => {
   const el = e.composedPath()[0]; // the real target, even inside the chat bar's shadow DOM
-  if (el.getRootNode?.() !== document || el.isContentEditable || el.closest?.("input, select, textarea")) return;
+  if (home || el.getRootNode?.() !== document || el.isContentEditable || el.closest?.("input, select, textarea")) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (pen && (e.key === "Enter" || e.key === "Escape")) return e.preventDefault(), penDone(false);
   if (pen && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), pen.pts.pop(), paint();
@@ -464,8 +464,9 @@ export const exportGif = async () => {
   const { c, list } = frames(20);
   download(new Blob([await gif(list, c.width, c.height, 50)], { type: "image/gif" }), "onionskin.gif");
 };
+const svgOf = (d, t) => `<svg xmlns="http://www.w3.org/2000/svg" width="${d.w}" height="${d.h}" viewBox="0 0 ${d.w} ${d.h}">${frameSvg(d, t).replaceAll('font-family="Inter"', 'font-family="Inter, system-ui, sans-serif"')}</svg>`;
 export const exportSvg = () => { // the frame at the playhead, as vector
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${doc.w}" height="${doc.h}" viewBox="0 0 ${doc.w} ${doc.h}">${frameSvg(doc, T).replaceAll('font-family="Inter"', 'font-family="Inter, system-ui, sans-serif"')}</svg>`;
+  const svg = svgOf(doc, T);
   download(new Blob([svg], { type: "image/svg+xml" }), `onionskin-${T.toFixed(2)}s.svg`);
 };
 export const exportVideo = async () => {
@@ -506,6 +507,7 @@ async function fromLink() {
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], agentOn = false, viewer = false;
+let home = !/[?&]s=/.test(location.search) && !shareHash, thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
   if (!user || !sceneId) return;
   const j = JSON.stringify(doc);
@@ -531,31 +533,65 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   if (touch) await sb.from("scenes").update({ updated_at: new Date().toISOString() }).eq("id", id); // the agent works on the most recent scene
 }
 async function listScenes() {
-  const { data } = await sb.from("scenes").select("id,name").order("updated_at", { ascending: false });
+  const { data } = await sb.from("scenes").select("id,name,updated_at").order("updated_at", { ascending: false });
   return (scenes = data ?? []), notify(), scenes;
 }
 async function signedIn(session) {
   const u = session?.user;
-  if (!u) return shareHash ? ((viewer = true), notify()) : location.replace("/login?next=" + encodeURIComponent(location.pathname)); // the studio is for members; share links play for anyone
+  if (!u) return shareHash ? ((viewer = true), notify()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone
   if (u.id === user?.id) return;
   (user = u), notify();
   const shared = await linked;
   let list = await listScenes();
-  if (!list.length || shared) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
-  await pull(list[0].id), listScenes();
+  const created = !list.length || shared;
+  if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
+  const want = new URLSearchParams(location.search).get("s"), id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
+  if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), listScenes();
+  else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   channel = sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe();
   loadBar();
 }
 sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
 export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
-export const openScene = (id) => pull(id, true);
-export const newScene = async (name) => {
+export const openScene = async (id) => {
+  if (location.search !== "?s=" + id) history.pushState(null, "", "/app?s=" + id);
+  (home = false), notify(), await pull(id, true), listScenes();
+};
+export const goHome = async () => {
+  if (location.search) history.pushState(null, "", "/app");
+  pause(), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
+};
+addEventListener("popstate", () => { const id = new URLSearchParams(location.search).get("s"); if (user) id ? openScene(id) : goHome(); });
+async function loadThumbs() { // each scene's middle frame, drawn here from its saved doc
+  const { data } = await sb.from("scenes").select("id,doc");
+  for (const r of data ?? []) { const d = clean(r.doc); if (d) thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2)); }
+  thumbs = { ...thumbs }, notify();
+}
+export const newScene = async (name, ex) => {
   name = name?.trim();
   if (!name) return;
-  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: { ...demo(), layers: [] } }).select("id").single();
+  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id").single();
   if (error) return toast(error.message);
-  await pull(data.id), listScenes();
+  await openScene(data.id);
+};
+export const renameScene = async (r) => {
+  const name = prompt("Rename the scene", r.name)?.trim();
+  if (!name || name === r.name) return;
+  const { error } = await sb.from("scenes").update({ name: name.slice(0, 80) }).eq("id", r.id);
+  error ? toast(error.message) : listScenes();
+};
+export const duplicateScene = async (r) => {
+  const { data } = await sb.from("scenes").select("doc,ref").eq("id", r.id).single();
+  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref });
+  error ? toast(error.message) : (listScenes(), loadThumbs());
+};
+export const deleteScene = async (r) => {
+  if (!confirm(`Delete “${r.name}”? This can't be undone.`)) return;
+  const { error } = await sb.from("scenes").delete().eq("id", r.id);
+  if (error) return toast(error.message);
+  if (sceneId === r.id) sceneId = null;
+  listScenes();
 };
 function loadBar() {
   window.anymcp = Object.assign(window.anymcp || {}, { token: async () => (await sb.auth.getSession()).data.session?.access_token ?? null });
@@ -571,8 +607,9 @@ async function turnOn() { // a fresh token for the agent's calls to /mcp (making
 }
 addEventListener("anymcp:enable-request", turnOn);
 async function sync(p) { // the agent (or another tab) changed your scenes: a new one opens, edits to this one come in
+  if (home) return listScenes(), loadThumbs(); // on your scenes page they just show up there
   const list = await listScenes(), id = p?.eventType === "INSERT" ? p.new.id : p && list.some((r) => r.id === sceneId) ? sceneId : list[0]?.id; // after an agent turn: the scene it worked on is the most recent
-  if (id && id !== sceneId) toast(`Opened “${list.find((r) => r.id === id)?.name ?? "scene"}”`);
+  if (id && id !== sceneId) history.replaceState(null, "", "/app?s=" + id), toast(`Opened “${list.find((r) => r.id === id)?.name ?? "scene"}”`);
   if (id) await pull(id), notify();
 }
 addEventListener("anymcp:changed", () => sync());

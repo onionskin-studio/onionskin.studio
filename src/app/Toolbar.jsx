@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -15,13 +15,19 @@ export function Toolbar({ s }) {
   const [settings, setSettings] = useState(false), [noPic, setNoPic] = useState(false);
   const pic = s.user?.user_metadata?.avatar_url || s.user?.user_metadata?.picture; // a Google sign-in's profile photo
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const me = s.user && <>
+              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
+              <Settings s={s} open={settings} onOpenChange={setSettings} />
+  </>;
+  const studio = s.user && !s.home;
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
-      <h1 className="mr-1"><a href="/" aria-label="onionskin home" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All scenes" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+        {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
         <span aria-hidden className="relative size-4"><span className="absolute inset-0 rounded-full bg-primary/25" /><span className="absolute inset-[3px] rounded-full bg-primary" /></span>
-        <span className={s.user ? "max-md:hidden" : ""}>onionskin</span>
+        <span className={studio ? "max-md:hidden" : ""}>onionskin</span>
       </a></h1>
-      {s.user && ( // the scene's name up top, like a file name: switch scenes or start one
+      {studio && ( // the scene's name up top, like a file name: switch scenes or start one
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-64 max-md:max-w-36"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{s.scenes.find((r) => r.id === s.sceneId)?.name ?? "Scene"}</span><ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto">
@@ -31,11 +37,14 @@ export function Toolbar({ s }) {
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new scene", "Untitled"))}><Plus /> New scene…</DropdownMenuItem>
+            <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> All scenes</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
       {s.viewer ? (
         <Button asChild size="sm" className="ml-auto"><a href="/login?next=%2Fapp" onClick={E.remix}>Sign up to remix this</a></Button>
+      ) : s.home ? (
+        <div className="ml-auto">{me}</div>
       ) : (
         <>
           <div role="toolbar" aria-label="Add a layer" className="max-md:hidden flex items-center gap-0.5">
@@ -78,10 +87,7 @@ export function Toolbar({ s }) {
                 <DropdownMenuItem onSelect={E.exportSvg}>This frame as SVG</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            {s.user && <>
-              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
-              <Settings s={s} open={settings} onOpenChange={setSettings} />
-            </>}
+            {me}
           </div>
         </>
       )}

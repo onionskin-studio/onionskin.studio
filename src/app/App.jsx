@@ -5,6 +5,7 @@ import { Stage } from "./Stage";
 import { Inspector } from "./Inspector";
 import { AgentPanel } from "./AgentPanel";
 import { Timeline } from "./Timeline";
+import { Home } from "./Home";
 
 export default function App() {
   const s = useEngine();
@@ -14,6 +15,13 @@ export default function App() {
         <Toolbar s={s} />
         <Stage s={s} />
         <Timeline s={s} />
+      </div>
+    );
+  if (s.home)
+    return (
+      <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">
+        <Toolbar s={s} />
+        <Home s={s} />
       </div>
     );
   // phones: watch, scrub, share and export; editing happens in the chat bar, so the editing panels are desktop-only
