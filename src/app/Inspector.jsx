@@ -108,6 +108,26 @@ function ComponentBox({ s, L }) {
   </>;
 }
 
+// Nothing selected: the frame itself, like Figma: its name, size (any, or a preset) and background.
+function FramePanel({ s }) {
+  const r = s.scenes.find((x) => x.id === s.sceneId), d = s.doc, preset = E.SIZES.findIndex(([, w, h]) => w === d.w && h === d.h);
+  const Row = ({ label, children }) => <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-1"><span className="text-xs text-muted-foreground">{label}</span>{children}</div>;
+  return (
+    <div className="space-y-4 px-3 pb-4">
+      <fieldset className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+        <legend className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Frame</legend>
+        <Row label="Name"><button type="button" onClick={() => r && E.renameScene(r)} className="h-7 truncate rounded-md border px-2 text-left text-[13px] hover:bg-muted">{r?.name ?? "Frame"}</button></Row>
+        <Row label="Size"><Pick label="Size preset" value={preset < 0 ? "custom" : preset} set={(i) => i !== "custom" && E.setSize(E.SIZES[+i])}
+          items={[...(preset < 0 ? [["custom", "Custom"]] : []), ...E.SIZES.map(([n, w, h], i) => [i, `${n} ${w}×${h}`])]} /></Row>
+        <div className="flex min-w-0 items-center gap-1"><span aria-hidden className="w-3.5 text-center text-xs text-muted-foreground">W</span><LiveInput number value={d.w} onValue={(v) => E.setFrame("w", v)} aria-label="Frame width" /></div>
+        <div className="flex min-w-0 items-center gap-1"><span aria-hidden className="w-3.5 text-center text-xs text-muted-foreground">H</span><LiveInput number value={d.h} onValue={(v) => E.setFrame("h", v)} aria-label="Frame height" /></div>
+        <Row label="Background"><ColorInput value={d.bg} onValue={(v) => E.setFrame("bg", v)} label="Frame background" /></Row>
+      </fieldset>
+      <p className="flex items-start gap-2 text-xs text-muted-foreground"><MousePointer2 className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden />Select a layer to edit it. The ◆ next to a property adds a keyframe at the playhead.</p>
+    </div>
+  );
+}
+
 export function Inspector({ s }) {
   const L = s.cur;
   if (s.more.length) return ( // several selected: what you can do with them together
@@ -138,12 +158,7 @@ export function Inspector({ s }) {
         </DropdownMenu>}
       </h2>
       <ScrollArea className="min-h-0 flex-1">
-        {!L ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
-            <MousePointer2 className="size-5 opacity-60" aria-hidden />
-            Select a layer to edit it. The ◆ next to a property adds a keyframe at the playhead.
-          </div>
-        ) : (
+        {!L ? <FramePanel s={s} /> : (
           <div className="space-y-4 px-3 pb-4">
             {GROUPS.map(([title, ps]) => {
               const fs = ps.map((p) => E.FIELDS.find((f) => f[0] === p)).filter((f) => f && (!f[3] || E.ONLY[f[3]](L)));

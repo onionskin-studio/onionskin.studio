@@ -138,14 +138,25 @@ let past = [], future = [], lastTag = "", lastAt = 0;
 function snap(tag = "") {
   const now = Date.now();
   if (tag && tag === lastTag && now - lastAt < 1000) return void (lastAt = now); // one undo step per burst of typing
-  (lastTag = tag), (lastAt = now), past.push(JSON.stringify(doc)), (future = []);
+  (lastTag = tag), (lastAt = now), past.push({ scene: sceneId, json: JSON.stringify(doc) }), (future = []);
   if (past.length > 200) past.shift();
 }
-function swap(from, to) {
-  if (!from.length) return;
-  to.push(JSON.stringify(doc)), (doc = JSON.parse(from.pop())), (selKey = null), (lastTag = "");
-  if (!cur()) sel = null;
-  T = clamp(T, 0, doc.duration), rebuild();
+// One history for everything: a frame's edits ({ scene, json }: the frame before, so undo goes back to that frame first) and board and file actions ({ undo, redo }).
+const record = (undo, redo) => { past.push({ undo, redo }), (future = []), past.length > 200 && past.shift(), notify(); };
+let swapping = false;
+async function swap(from, to) {
+  const e = from[from.length - 1];
+  if (!e || swapping) return;
+  swapping = true;
+  try {
+    from.pop();
+    if (e.json !== undefined) {
+      if (e.scene && e.scene !== sceneId) await openScene(e.scene); // an edit to another frame: go there to undo it
+      to.push({ scene: sceneId, json: JSON.stringify(doc) }), (doc = JSON.parse(e.json)), (selKey = null), (lastTag = "");
+      if (!cur()) sel = null;
+      (T = clamp(T, 0, doc.duration)), rebuild();
+    } else await (from === past ? e.undo : e.redo)(), to.push(e), notify();
+  } catch (err) { toast("Couldn't: " + (err.message ?? err)); } finally { swapping = false; }
 }
 const keyAt = (L, p) => L.keys[p]?.find((k) => Math.abs(k.t - T) < 1e-3);
 function put(L, p, v) { // set a value at the playhead: a key if the property is animated, else the base value
@@ -535,6 +546,11 @@ export const simulateCur = (kind) => { // physics, baked into the selected layer
   snap(), (doc = d), changed(), toast(`${kind[0].toUpperCase() + kind.slice(1)} baked into keyframes`);
 };
 export const setSize = ([, w, h, ui]) => (snap(), Object.assign(doc, { w, h }), ui ? (doc.ui = true) : delete doc.ui, changed());
+export const setFrame = (k, v) => { // the frame panel: w, h (100–2000 px), background
+  if (k === "bg") return /^#[0-9a-f]{6}$/i.test(v) && (snap("bg"), (doc.bg = v), changed());
+  if (!Number.isFinite(v)) return;
+  snap("size" + k), (doc[k] = Math.round(clamp(v, 100, 2000))), changed();
+};
 export const setLoop = (on) => (snap(), (doc.loop = on), changed());
 export const setOnion = (on) => ((onion = on), paint(), notify());
 export const setEase = (e) => { if (!selKey || !easeOf(e)) return toast("That isn't a valid cubic-bezier"); snap(), (selKey.k.ease = e), changed(); };
@@ -749,7 +765,7 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   (sceneId = id), (savedJSON = j), (mainsJSON = JSON.stringify(mainsOf(d)));
   if ((data.ref ?? null) !== (refImg?.src ?? null)) showRef(data.ref);
   if (j !== JSON.stringify(doc)) {
-    clearTimeout(cloudTimer), pause(), snap(), (doc = d), (selKey = null);
+    clearTimeout(cloudTimer), pause(), fresh && snap(), (doc = d), (selKey = null);
     if (!cur()) sel = null;
     (T = clamp(T, 0, doc.duration)), rebuild();
     if (fresh) toast("The agent changed the scene (Undo takes it back)");
@@ -782,6 +798,7 @@ export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {
   if (location.pathname + location.search !== "/app?s=" + id) history.pushState(null, "", "/app?s=" + id);
+  if (sceneId && sceneId !== id) clearTimeout(cloudTimer), await cloudSave(); // the frame you're leaving keeps its last edit
   (settings = home = false), notify(), await pull(id, true), await listScenes(), loadBoard();
 };
 export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
@@ -817,29 +834,53 @@ export const addPage = async () => {
   const f = fileOf(), { data: pg, error } = await sb.from("pages").insert({ file_id: f.id, name: `Page ${pagesOf(f).length + 1}` }).select("id").single();
   if (error) return toast(error.message);
   const { data } = await sb.from("scenes").insert({ name: "Frame 1", file_id: f.id, page_id: pg.id, doc: blank() }).select("id").single();
-  data && openScene(data.id);
+  if (data) await openScene(data.id), made(data.id, true);
 };
 export const addFrame = async () => {
   const p = pageOf(), { data, error } = await sb.from("scenes").insert({ name: `Frame ${framesOf(p).length + 1}`, file_id: p.file_id, page_id: p.id, doc: blank() }).select("id").single();
-  error ? toast(error.message) : openScene(data.id); // the database puts it right of the others
+  if (error) return toast(error.message);
+  await openScene(data.id), made(data.id); // the database puts it right of the others
 };
-export const renamePage = async (p) => { const name = await ask("Rename the page", p.name); if (name && name !== p.name) await sb.from("pages").update({ name }).eq("id", p.id), listScenes(); };
+export const renamePage = async (p) => { const name = await ask("Rename the page", p.name), old = p.name; if (name && name !== old) await named("pages", p.id, name), record(() => named("pages", p.id, old), () => named("pages", p.id, name)); };
 export const deletePage = async (p) => {
   const others = pagesOf(files.find((f) => f.id === p.file_id)).filter((x) => x.id !== p.id);
   if (!others.length) return toast("A file needs at least one page");
-  if (!(await sure(`Delete the page “${p.name}” and its ${framesOf(p).length} frame(s)? This can't be undone.`, { ok: "Delete", danger: true }))) return;
+  if (!(await sure(`Delete the page “${p.name}” and its ${framesOf(p).length} frame(s)? Undo (⌘Z) brings them back.`, { ok: "Delete", danger: true }))) return;
+  const page = (await sb.from("pages").select("*").eq("id", p.id).single()).data, rows = (await sb.from("scenes").select(ROW).eq("page_id", p.id)).data ?? [];
   const { error } = await sb.from("pages").delete().eq("id", p.id);
+  if (!error) record(() => restore({ page, rows }), () => sb.from("pages").delete().eq("id", p.id).then(() => listScenes()).then(() => openPage(others[0])));
   if (error) return toast(error.message);
   await listScenes();
   if (pageOf() === undefined || p.id === scenes.find((r) => r.id === sceneId)?.page_id) openPage(others[0]);
 };
-export async function placeFrame(id, bx, by) { // dragged on the board
+export async function placeFrame(id, bx, by, again) { // dragged on the board (again: undo or redo, not recorded)
   const r = scenes.find((x) => x.id === id);
   if (!r) return;
+  if (!again) { const [ox, oy] = [r.bx, r.by], [nx, ny] = [Math.round(bx), Math.round(by)]; record(() => placeFrame(id, ox, oy, true), () => placeFrame(id, nx, ny, true)); }
   (r.bx = Math.round(bx)), (r.by = Math.round(by)), notify();
   const { error } = await sb.from("scenes").update({ bx: r.bx, by: r.by }).eq("id", id);
   if (error) toast(error.message);
 }
+// Undoable creating, renaming and deleting of frames and pages: a deleted one comes back as it was (same id, contents and place)
+const ROW = "id,user_id,name,doc,ref,file_id,page_id,bx,by,share";
+const rowOf = async (id) => (await sb.from("scenes").select(ROW).eq("id", id).single()).data;
+const named = (table, id, name) => sb.from(table).update({ name }).eq("id", id).then(() => listScenes());
+const restore = async ({ file, page, rows }) => { // what a delete took away, put back
+  if (file) await sb.from("files").upsert(file);
+  if (page) await sb.from("pages").upsert(page);
+  if (rows?.length) { const { error } = await sb.from("scenes").upsert(rows); if (error) throw error; }
+  await listScenes();
+  rows?.length && (await openScene(rows[0].id));
+};
+const unmake = async (ids, pageId) => { // a create, taken back
+  if (pageId) await sb.from("pages").delete().eq("id", pageId); else await sb.from("scenes").delete().in("id", ids);
+  await listScenes();
+  if (ids.includes(sceneId)) { const r = scenes.find((x) => x.file_id && !ids.includes(x.id)); r ? await openScene(r.id) : goHome(); } else loadBoard();
+};
+const made = async (id, withPage) => { // record a create: undo takes it away, redo puts it back
+  const row = await rowOf(id), page = withPage ? (await sb.from("pages").select("*").eq("id", row.page_id).single()).data : null;
+  record(() => unmake([id], page?.id), () => restore({ page, rows: [row] }));
+};
 // The page's other frames, to draw on the board around the one being edited
 let board = {};
 async function loadBoard() {
@@ -851,7 +892,7 @@ async function loadBoard() {
 }
 export const frameSvg_ = (d, t) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, t));
 const ask = async (what, now) => (await askFor(what, now, { ok: "Save" }))?.trim().slice(0, 80);
-export const renameFile = async (f) => { const name = await ask("Rename the file", f.name); if (name && name !== f.name) await sb.from("files").update({ name }).eq("id", f.id), listScenes(); };
+export const renameFile = async (f) => { const name = await ask("Rename the file", f.name), old = f.name; if (name && name !== old) await named("files", f.id, name), !home && record(() => named("files", f.id, old), () => named("files", f.id, name)); };
 export const moveFile = async (f, pid) => { const { error } = await sb.from("files").update({ project_id: pid }).eq("id", f.id); error ? toast(error.message) : (listScenes(), toast(pid ? `Moved to ${projects.find((p) => p.id === pid)?.name}` : "Moved out of the project")); };
 export const deleteFile = async (f) => {
   if (!(await sure(`Delete “${f.name}” and its ${pagesOf(f).length} page(s)? This can't be undone.`, { ok: "Delete", danger: true }))) return;
@@ -872,20 +913,23 @@ export const deleteProject = async (p) => { if (await sure(`Delete the project �
 export const renameScene = async (r) => {
   const name = (await askFor("Rename the frame", r.name, { ok: "Save" }))?.trim();
   if (!name || name === r.name) return;
-  const { error } = await sb.from("scenes").update({ name: name.slice(0, 80) }).eq("id", r.id);
-  error ? toast(error.message) : listScenes();
+  const old = r.name, nn = name.slice(0, 80), { error } = await sb.from("scenes").update({ name: nn }).eq("id", r.id);
+  if (error) return toast(error.message);
+  await listScenes(), !home && record(() => named("scenes", r.id, old), () => named("scenes", r.id, nn));
 };
 export const duplicateScene = async (r) => {
   const { data } = await sb.from("scenes").select("doc,ref").eq("id", r.id).single();
-  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref, file_id: r.file_id, page_id: r.page_id }); // a frame's copy, beside it
-  if (!error) await listScenes(), loadBoard();
-  error ? toast(error.message) : (listScenes(), loadThumbs());
+  const { data: dup, error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref, file_id: r.file_id, page_id: r.page_id }).select("id").single(); // a frame's copy, beside it
+  if (error) return toast(error.message);
+  await listScenes(), loadBoard(), home ? loadThumbs() : made(dup.id);
 };
 export const deleteScene = async (r) => { // a frame; its page goes with its last one, the file with its last page
   const rest = scenes.filter((x) => x.file_id === r.file_id && x.id !== r.id).sort((a, b) => (a.page_id === r.page_id ? -1 : 1) - (b.page_id === r.page_id ? -1 : 1));
-  if (!(await sure(rest.length ? `Delete the frame “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only frame: delete the file? This can't be undone.`, { ok: "Delete", danger: true }))) return;
+  if (!(await sure(rest.length ? `Delete the frame “${r.name}”?${home ? " This can't be undone." : " Undo (⌘Z) brings it back."}` : `“${r.name}” is the file's only frame: delete the file? This can't be undone.`, { ok: "Delete", danger: true }))) return;
+  const row = await rowOf(r.id), page = (await sb.from("pages").select("*").eq("id", r.page_id).single()).data, file = (await sb.from("files").select("*").eq("id", r.file_id).single()).data;
   const { error } = await sb.from("scenes").delete().eq("id", r.id);
   if (error) return toast(error.message);
+  if (rest.length) record(() => restore({ file, page, rows: [row] }), async () => { await sb.from("scenes").delete().eq("id", r.id), await listScenes(); sceneId === r.id && (await openScene(rest[0].id)); loadBoard(); });
   if (sceneId === r.id) return (sceneId = null), rest.length ? openScene(rest[0].id) : goHome();
   await listScenes(), loadBoard();
 };
