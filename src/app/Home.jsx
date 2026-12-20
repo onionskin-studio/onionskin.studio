@@ -42,7 +42,9 @@ export function Home({ s }) {
         </div>}
         {!P && s.projects.length > 0 && <ul aria-label="Projects" className="mb-8 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
           {s.projects.map((p) => { const n = s.files.filter((f) => f.project_id === p.id).length; return (
-            <li key={p.id}><button type="button" onClick={() => E.openProject(p.id)} className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring">
+            <li key={p.id}><button type="button" onClick={() => E.openProject(p.id)} className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring data-[over]:border-primary data-[over]:bg-primary/5 data-[over]:ring-2 data-[over]:ring-primary/30"
+              onDragOver={(e) => e.dataTransfer.types.includes("x-onionskin-file") && (e.preventDefault(), (e.currentTarget.dataset.over = ""))} onDragLeave={(e) => delete e.currentTarget.dataset.over}
+              onDrop={(e) => { delete e.currentTarget.dataset.over; const f = s.files.find((x) => x.id === e.dataTransfer.getData("x-onionskin-file")); f && f.project_id !== p.id && E.moveFile(f, p.id); }}>
               <Folder className="size-5 shrink-0 text-primary" aria-hidden /><span className="min-w-0"><span className="block truncate text-sm font-medium">{p.name}</span><span className="text-xs text-muted-foreground">{n} file{n === 1 ? "" : "s"}</span></span>
             </button></li>); })}
         </ul>}
@@ -51,7 +53,7 @@ export function Home({ s }) {
           : <ul aria-label="Files" className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-6">
             {list.map(({ f, ps, top, edited, opened }) => (
               <li key={f.id} className="group relative">
-                <button type="button" onClick={() => E.openScene(top.id)} className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <button type="button" onClick={() => E.openScene(top.id)} draggable={s.projects.length > 0} onDragStart={(e) => e.dataTransfer.setData("x-onionskin-file", f.id)} className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className="aspect-[16/10] overflow-hidden rounded-xl border bg-white transition-shadow group-hover:shadow-md">
                     {s.thumbs[top.id] ? <img src={s.thumbs[top.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
                   </div>
