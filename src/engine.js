@@ -622,6 +622,8 @@ async function sync(p) { // the agent (or another tab) changed your scenes: a ne
 addEventListener("anymcp:changed", () => sync());
 addEventListener("anymcp:status", (e) => ((agentOn = !!e.detail?.on), notify()));
 export { turnOn };
+export const connectedApps = async () => (await sb.rpc("connected_apps")).data ?? [];
+export const disconnectApp = (name) => sb.rpc("token_revoke", { name: `oauth:${name}` });
 export const turnOff = async () => { await window.anymcp?.disable?.(), await sb.rpc("token_revoke", { name: "anymcp" }); };
 
 rebuild();

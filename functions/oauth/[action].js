@@ -55,10 +55,11 @@ async function token(env, b) {
   if (!p || p.e < Date.now()) return fail("invalid_grant", "That code is wrong or expired: connect again");
   if ((b.client_id && b.client_id !== p.c) || b.redirect_uri !== p.r) return fail("invalid_grant", "The code was issued to another app");
   if (b64u(new Uint8Array(await sha256(String(b.code_verifier ?? "")))) !== p.p) return fail("invalid_grant", "PKCE check failed");
-  // One token per app per user: connecting the same app again replaces its old token.
+  // A token per sign-in, so an app can connect from several places (each computer, each agent); Settings > Connected apps disconnects them.
   const t = `onion_${hex(crypto.getRandomValues(new Uint8Array(24)))}`, name = `oauth:${clientOf(p.c)?.n ?? "app"}`;
   const db = (q, init) => fetch(`${SUPABASE_URL}/rest/v1/api_tokens?${q}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json" } });
-  await db(`user_id=eq.${p.u}&name=eq.${encodeURIComponent(name)}`, { method: "DELETE" });
+  const old = await db(`user_id=eq.${p.u}&name=like.oauth:*&select=hash&order=created_at.desc&offset=19`).then((r) => r.json()).catch(() => []); // at most 20 sign-ins kept: the oldest go
+  if (old.length) await db(`hash=in.(${old.map((o) => o.hash).join(",")})`, { method: "DELETE" });
   const ins = await db("", { method: "POST", body: JSON.stringify({ hash: hex(await sha256(t)), user_id: p.u, name }) });
   if (!ins.ok) return fail("server_error", "Couldn't save the token", 500);
   return json({ access_token: t, token_type: "Bearer" });
