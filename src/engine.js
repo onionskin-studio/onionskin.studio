@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS } from "../fonts.js";
@@ -19,15 +19,15 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project });
 
 // ---- drawing ----
-const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
+const imgs = new Map(), dims = (L) => { if (L.type === "instance") { const C = doc.components?.[L.component]; return [C?.w || 100, C?.h || 100]; } if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
 // Fonts: the same .ttf files the server draws with (fonts.js lays text out and turns it into outlines, so the canvas and every export match)
 const getFont = (u) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
-export const fontsLoaded = (d = doc) => loadFonts(d, getFont);
+export const fontsLoaded = (d = doc) => loadFonts(expand(d), getFont); // instances' text too
 const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (paths.size > 200) paths.clear(); paths.set(d, (p = new Path2D(d))); } return p; };
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 const lbox = (L, t) => box(L, t, ...dims(L)); // [x0, y0, x1, y1] in the layer's own coordinates
-function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's own coordinates
-  const o = outline(doc, L, t);
+function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the layer's own coordinates
+  const o = outline(D, L, t);
   if (o || L.type === "path") return new Path2D(o ?? at(L, "d", t));
   const p = new Path2D();
   L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, Math.min(L.radius, Math.abs(L.w) / 2, Math.abs(L.h) / 2));
@@ -36,11 +36,12 @@ function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's ow
 function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, doc.h);
-  for (const L of order(doc, t)) {
+  const D = expand(doc); // instances drawn as their component's layers
+  for (const L of order(D, t)) {
     g.save();
-    const m = matrix(doc, L, t);
+    const m = matrix(D, L, t);
     g.transform(...m);
-    g.globalAlpha = alpha(doc, L, t) * (ghost ?? 1);
+    g.globalAlpha = alpha(D, L, t) * (ghost ?? 1);
     if (L.blur > 0) g.filter = `blur(${L.blur * s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`; // filters work in device pixels
     (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
@@ -51,7 +52,7 @@ function draw(g, t, s = 1, ghost) {
       const i = L.src && img(L.src);
       if (i?.complete && i.naturalWidth) g.drawImage(i, -L.w / 2, -L.h / 2, L.w, L.h);
     } else {
-      const p = shape(L, t);
+      const p = shape(L, t, D);
       if (L.fillType === "linear" || L.fillType === "radial") { // the gradient in the box's 0-1 units, as SVG's objectBoundingBox does
         const [x0, y0, x1, y1] = lbox(L, t), w = x1 - x0 || 1, h = y1 - y0 || 1, G = grad(L), u = new Path2D();
         const gr = L.fillType === "linear" ? g.createLinearGradient(G.x1, G.y1, G.x2, G.y2) : g.createRadialGradient(G.cx, G.cy, 0, G.cx, G.cy, G.r);
@@ -78,7 +79,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
 }
 function paint() {
   if (!g) return;
-  if (!fontsReady(doc)) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
+  if (!fontsReady(expand(doc))) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
   if (cv.width !== doc.w * DPR || cv.height !== doc.h * DPR) (cv.width = doc.w * DPR), (cv.height = doc.h * DPR); // the scene's size (a screen, for UI work)
   draw(g, T, DPR);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
@@ -130,6 +131,8 @@ function toggleKey(L, p) {
 }
 let saveTimer = 0;
 function changed() {
+  const m = mainsOf(doc); // a main component's edit reaches its instances on this page at once, the other pages on save
+  if (Object.keys(m).length) doc.components = { ...doc.components, ...m };
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem("onionskin:doc", JSON.stringify(doc)); } catch { toast("Couldn't save locally: the images may be too big"); } }, 300);
   clearTimeout(cloudTimer), (cloudTimer = setTimeout(cloudSave, 600));
@@ -144,6 +147,20 @@ function add(L) {
 export const addCamera = () => { const C = doc.layers.find((L) => L.type === "camera"); C ? select(C.id) : add(layer("camera", { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 })); };
 export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
 export { FAMILIES, WEIGHTS, ALIGNS, layoutText };
+// ---- components ----
+export const makeComponent = (L) => (snap(), (L.component = uid()), changed(), toast(`“${L.name}” is a component: place it from Components, and changing it updates every copy`));
+export const unmakeComponent = (L) => (snap(), delete L.component, changed()); // copies keep its last version
+export const placeComponent = (cid) => add(layer("instance", { component: cid, name: doc.components[cid]?.name ?? "Component", x: doc.w / 2, y: doc.h / 2, w: 0, h: 0, start: 0, overrides: {} }));
+export function setOverride(I, id, k, v) { snap(I.id + id + k); I.overrides = { ...I.overrides, [id]: { ...I.overrides?.[id], [k]: v } }; changed(); }
+export function detach(I) { // the instance becomes plain layers: an empty group with the component's layers in it
+  const C = doc.components?.[I.component];
+  if (!C) return;
+  snap();
+  const ids = new Map(C.layers.map((c) => [c.id, uid()])), o = I.overrides ?? {}, at_ = doc.layers.indexOf(I);
+  const parts = C.layers.map((c) => ({ ...structuredClone(c), ...o[c.id], id: ids.get(c.id), parent: c.parent ? ids.get(c.parent) : I.id }));
+  Object.assign(I, { type: "rect", w: 0, h: 0, fillType: "none", strokeWidth: 0 }), delete I.component, delete I.overrides, delete I.start;
+  doc.layers.splice(at_ + 1, 0, ...parts), changed();
+}
 // A font of the user's own (one they're licensed to use on the web): checked here, stored in Storage with a public link (previews, exports and share links draw with it), then used on the layer.
 export async function uploadFont(L, f) {
   if (!f || !user) return;
@@ -189,11 +206,12 @@ export async function setRef(f) {
 // ---- the canvas: select, move, scale, rotate ----
 const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
 const hc = document.createElement("canvas").getContext("2d");
-function hit(px, py) {
-  for (const L of order(doc, T).reverse()) {
-    const [u, v] = apply(invert(matrix(doc, L, T)), px, py), [x0, y0, x1, y1] = lbox(L, T);
-    if (L.type === "path" || L.type === "ellipse") { hc.lineWidth = Math.max(L.strokeWidth, 10); const p = shape(L, T); if ((L.fillType !== "none" && hc.isPointInPath(p, u, v)) || hc.isPointInStroke(p, u, v)) return L; }
-    else if (u >= Math.min(x0, -4) && u <= Math.max(x1, 4) && v >= Math.min(y0, -4) && v <= Math.max(y1, 4)) return L;
+function hit(px, py) { // the layer under the pointer; a part of an instance picks the instance
+  const D = expand(doc), top = (L) => (L.of ? doc.layers.find((x) => x.id === L.of) : L);
+  for (const L of order(D, T).reverse()) {
+    const [u, v] = apply(invert(matrix(D, L, T)), px, py), [x0, y0, x1, y1] = lbox(L, T);
+    if (L.type === "path" || L.type === "ellipse") { hc.lineWidth = Math.max(L.strokeWidth, 10); const p = shape(L, T, D); if ((L.fillType !== "none" && hc.isPointInPath(p, u, v)) || hc.isPointInStroke(p, u, v)) return top(L); }
+    else if (u >= Math.min(x0, -4) && u <= Math.max(x1, 4) && v >= Math.min(y0, -4) && v <= Math.max(y1, 4)) return top(L);
   }
 }
 function moveFrame(L) { // how its x/y move it on the canvas (through its parent, its depth and the camera), so a drag follows the pointer
@@ -396,14 +414,14 @@ export const toggleHidden = (L) => (snap(), (L.hidden = !L.hidden), changed());
 export function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1); if (sel === L.id) sel = null; selKey = null, rebuild(); }
 
 // ---- inspector ----
-export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
-  nonimage: (L) => !["image", "camera"].includes(L.type), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+  nonimage: (L) => !["image", "camera", "instance"].includes(L.type), instance: (L) => L.type === "instance", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
@@ -605,13 +623,21 @@ async function fromLink() {
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], project = new URLSearchParams(location.search).get("p"), agentOn = false, viewer = false;
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
+let mainsJSON = "";
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
   if (!user || !sceneId) return;
   const j = JSON.stringify(doc);
   if (j === savedJSON) return;
   savedJSON = j;
   const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
-  if (error) (savedJSON = ""), toast("Couldn't save: " + error.message);
+  if (error) return (savedJSON = ""), toast("Couldn't save: " + error.message);
+  const m = mainsOf(doc), mj = JSON.stringify(m), here = sceneId;
+  if (mj === mainsJSON || !Object.keys(m).length) return;
+  mainsJSON = mj;
+  for (const r of pagesOf(fileOf(here)).filter((x) => x.id !== here)) { // the file's other pages get the changed components
+    const { data } = await sb.from("scenes").select("doc").eq("id", r.id).single(), c = { ...data?.doc?.components, ...m };
+    if (data?.doc && JSON.stringify(c) !== JSON.stringify(data.doc.components)) await sb.from("scenes").update({ doc: { ...data.doc, components: c } }).eq("id", r.id);
+  }
 }
 async function pull(id = sceneId, touch = false) { // open a scene, or take the agent's change to it
   if (!id) return;
@@ -619,7 +645,7 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   const d = clean(data?.doc);
   if (!d) return toast("Couldn't open that scene");
   const j = JSON.stringify(d), fresh = sceneId === id;
-  (sceneId = id), (savedJSON = j);
+  (sceneId = id), (savedJSON = j), (mainsJSON = JSON.stringify(mainsOf(d)));
   if ((data.ref ?? null) !== (refImg?.src ?? null)) showRef(data.ref);
   if (j !== JSON.stringify(doc)) {
     clearTimeout(cloudTimer), pause(), snap(), (doc = d), (selKey = null);
@@ -684,7 +710,7 @@ export const pagesOf = (f) => scenes.filter((r) => r.file_id === f?.id).sort((a,
 export const openFile = (f) => { const ps = scenes.filter((r) => r.file_id === f.id); ps.length && openScene(ps[0].id); }; // its last-opened page
 export const addPage = async () => {
   const f = fileOf(), n = pagesOf(f).length + 1;
-  const { data, error } = await sb.from("scenes").insert({ name: `Page ${n}`, file_id: f.id, doc: { ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), layers: [] } }).select("id").single();
+  const { data, error } = await sb.from("scenes").insert({ name: `Page ${n}`, file_id: f.id, doc: { ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), ...(doc.components && { components: doc.components }), layers: [] } }).select("id").single();
   error ? toast(error.message) : openScene(data.id);
 };
 const ask = (what, now) => prompt(what, now)?.trim().slice(0, 80);

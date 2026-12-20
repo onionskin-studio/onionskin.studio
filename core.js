@@ -52,7 +52,15 @@ export function clean(d) {
   const fonts = (Array.isArray(d.fonts) ? d.fonts : []).filter((f) => typeof f?.family === "string" && f.family && typeof f.url === "string" && f.url.startsWith(FONT_URL)).slice(0, 24)
     .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
   const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
-    layers: d.layers.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera"].includes(L?.type)).slice(0, 150).map((L) => {
+    layers: cleanLayers(d.layers, 150) };
+  const comps = Object.entries(d.components && typeof d.components === "object" ? d.components : {}).slice(0, 60).filter(([, c]) => Array.isArray(c?.layers))
+    .map(([id, c]) => [String(id).slice(0, 40), { name: String(c.name ?? "Component").slice(0, 60), w: num(c.w, 120), h: num(c.h, 120), layers: cleanLayers(c.layers, 80) }]);
+  if (comps.length) out.components = Object.fromEntries(comps);
+  return out;
+}
+function cleanLayers(list, max) {
+  const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
+  const out = list.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera", "instance"].includes(L?.type)).slice(0, max).map((L) => {
       const keys = {};
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
       for (const p in keys) if (!keys[p].length) delete keys[p];
@@ -64,15 +72,48 @@ export function clean(d) {
         hidden: !!L.hidden, keys, ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
           weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
-        ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }) };
-    }) };
-  const byId = new Map(out.layers.map((L) => [L.id, L]));
-  for (const L of out.layers) { // a parent must exist, and no loops
+        ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
+        ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
+        ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), overrides: cleanOverrides(L.overrides) }) };
+    });
+  const byId = new Map(out.map((L) => [L.id, L]));
+  for (const L of out) { // a parent must exist, and no loops
     let p = L.parent, n = 0;
     while (p && byId.has(p) && p !== L.id && n++ < 20) p = byId.get(p).parent;
     if (p) L.parent = "";
   }
   return out;
+}
+const cleanOverrides = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).slice(0, 80).map(([id, v]) => [String(id).slice(0, 40), {
+  ...(typeof v?.text === "string" && { text: v.text.slice(0, 2000) }), ...(HEX.test(v?.fill) && { fill: v.fill }), ...(typeof v?.hidden === "boolean" && { hidden: v.hidden }) }]).filter(([, v]) => Object.keys(v).length));
+
+// ---- components: a main (a layer marked component, with what's attached to it) and its instances, which follow it ----
+// Every page of a file keeps a copy of the file's components (doc.components), so anything that draws a page needs nothing else; editing a main updates the copies.
+// The main's layers, as its component: the top one moved to (0, 0), so an instance places it; its box is the top layer's.
+export function mainsOf(doc) {
+  const out = {};
+  for (const M of doc.layers.filter((L) => L.component && L.type !== "instance")) {
+    const under = (L) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === M.id) return true; return false; };
+    const bx = M.x, by = M.y, shift = (ks, b) => ks?.map((k) => ({ ...k, value: k.value - b }));
+    const layers = doc.layers.filter(under).map((L) => L === M ? { ...structuredClone(L), x: 0, y: 0, parent: "", component: undefined, keys: { ...structuredClone(L.keys), ...(L.keys.x && { x: shift(L.keys.x, bx) }), ...(L.keys.y && { y: shift(L.keys.y, by) }) } } : structuredClone(L));
+    for (const L of layers) delete L.component;
+    out[M.component] = { name: M.name, w: M.type === "text" ? 0 : M.w, h: M.type === "text" ? 0 : M.h, layers };
+  }
+  return out;
+}
+// The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
+export function expand(doc) {
+  if (!doc.layers.some((L) => L.type === "instance")) return doc;
+  const layers = [];
+  for (const I of doc.layers) {
+    layers.push(I);
+    const C = I.type === "instance" && doc.components?.[I.component];
+    if (!C) continue;
+    const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
+    for (const c of C.layers) layers.push({ ...c, ...o[c.id], id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
+      keys: dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, ks.map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
+  }
+  return { ...doc, layers };
 }
 
 export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
@@ -126,9 +167,9 @@ export function outline(doc, L, t) {
 }
 // What to draw, back to front: by the depth of each layer's top ancestor (so a character keeps its own stacking), then the list order; nothing behind the camera.
 export function order(doc, t) {
-  if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden); // flat: the list order
+  if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden && L.type !== "instance"); // flat: the list order
   const D = perspective(doc), zs = new Map(), z = (L) => zs.get(L) ?? zs.set(L, view(doc, L, t)[11]).get(L), top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
-  return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && L.type !== "camera" && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
+  return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && L.type !== "camera" && L.type !== "instance" && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
 }
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
 export function box(L, t, w = L.w, h = L.h) {
@@ -145,6 +186,7 @@ export function grad(L) {
 // A frame as SVG (the MCP renders it to PNG for the agent). Text is set in Inter Bold, the font the server bundles.
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export function frameSvg(doc, t) {
+  doc = expand(doc);
   let out = `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`;
   order(doc, t).forEach((L, i) => {
     const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";

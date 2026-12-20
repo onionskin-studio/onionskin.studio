@@ -1,6 +1,6 @@
 import { Atom } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { MousePointer2, Spline } from "lucide-react";
+import { Component, MousePointer2, Spline } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -82,6 +82,31 @@ function FontNote({ doc, L }) {
   return msg ? <p role="status" className="col-span-2 rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">{msg}</p> : null;
 }
 
+// Components: make one from a layer (it and what's attached to it), or for a copy (instance), its overrides and detach.
+function ComponentBox({ s, L }) {
+  if (L.type === "camera") return null;
+  const btn = "col-span-2 mt-1 h-7 text-xs";
+  if (L.type !== "instance") return L.component
+    ? <div className="col-span-2 mt-1 flex items-center gap-2 rounded-md bg-primary/5 px-2 py-1.5 text-xs"><Component className="size-3.5 shrink-0 text-primary" aria-hidden /><span className="flex-1">Main component: its copies follow every change</span><Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => E.unmakeComponent(L)}>Unmake</Button></div>
+    : <Button variant="outline" size="sm" className={btn} onClick={() => E.makeComponent(L)}><Component /> Make component</Button>;
+  const C = s.doc.components?.[L.component], main = s.doc.layers.find((x) => x.component === L.component && x.type !== "instance");
+  if (!C) return <p className="col-span-2 text-xs text-muted-foreground">This copy's component is missing.</p>;
+  const o = L.overrides ?? {}, parts = C.layers.filter((c) => c.type === "text" || ["rect", "ellipse", "path"].includes(c.type));
+  return <>
+    <p className="col-span-2 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Component className="size-3.5 text-primary" aria-hidden /> Copy of <span className="font-medium text-foreground">{C.name}</span>: overrides</p>
+    {parts.map((c) => (
+      <div key={c.id} className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-1">
+        <span className="truncate text-xs text-muted-foreground">{c.name}</span>
+        {c.type === "text" ? <LiveInput value={o[c.id]?.text ?? c.text} onValue={(v) => E.setOverride(L, c.id, "text", v)} aria-label={`${c.name} text`} />
+          : <ColorInput value={o[c.id]?.fill ?? c.fill} onValue={(v) => E.setOverride(L, c.id, "fill", v)} label={`${c.name} colour`} />}
+      </div>))}
+    <div className="col-span-2 mt-1 flex gap-1">
+      {main && <Button variant="outline" size="sm" className="h-7 flex-1 text-xs" onClick={() => E.select(main.id)}>Edit main</Button>}
+      <Button variant="outline" size="sm" className="h-7 flex-1 text-xs" onClick={() => E.detach(L)}>Detach</Button>
+    </div>
+  </>;
+}
+
 export function Inspector({ s }) {
   const L = s.cur;
   return (
@@ -115,6 +140,7 @@ export function Inspector({ s }) {
                   <legend className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title}</legend>
                   {fs.map((f) => <Field key={f[0]} s={s} L={L} f={f} />)}
                   {title === "Text" && <FontNote doc={s.doc} L={L} />}
+                  {title === "Layer" && <ComponentBox s={s} L={L} />}
                   {title === "Layer" && L.type === "path" && (
                     <Button variant={s.editing ? "secondary" : "outline"} size="sm" className="col-span-2 mt-1 h-7 text-xs" onClick={() => (s.editing ? E.stopEditing() : E.editPoints(L))}>
                       <Spline /> {s.editing ? "Done editing points" : "Edit points"}

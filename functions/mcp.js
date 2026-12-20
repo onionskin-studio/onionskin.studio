@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, mainsOf, expand, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -23,9 +23,9 @@ const b64 = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s +=
 // Fonts: the same files the editor uses (the site's own /fonts, or a user's in Storage), laid out by fonts.js into outlines.
 let ASSETS = null;
 const getFont = (u) => (/^https:/.test(u) ? fetch(u) : ASSETS.fetch(new Request(new URL(u, "https://onionskin.studio")))).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
-const fontNote = (doc) => { const f = fontIssues(doc); return f.length ? text(`Text not drawn as set: ${f.join("; ")}.`) : []; };
+const fontNote = (doc) => { const f = fontIssues(expand(doc)); return f.length ? text(`Text not drawn as set: ${f.join("; ")}.`) : []; };
 async function filmstrip(doc, times, cellW) {
-  await loadFonts(doc, getFont);
+  await loadFonts(expand(doc), getFont);
   if (doc.h > doc.w) cellW = Math.round(cellW * Math.max(0.5, doc.w / doc.h)); // a phone screen: narrower cells, so the picture stays small
   const s = cellW / doc.w, ch = Math.round(doc.h * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
   let body = "";
@@ -58,17 +58,24 @@ async function userOf(request, env) {
 }
 async function load(env, uid, id) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
-  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=opened_at.desc&limit=1&select=id,user_id,name,doc,crit`);
+  const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=opened_at.desc&limit=1&select=id,user_id,name,doc,crit,file_id`);
   if (!row) throw new Error(id ? "No such scene" : "No scenes yet: ask the user to open onionskin.studio while signed in, or call new_scene");
   return { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
 }
 async function save(env, row, doc) { // the database keeps the doc before as an undo step (supabase/migrations/0005), so the history never travels through here
-  const d = clean(doc);
+  const d = clean(doc), m = mainsOf(d);
+  if (Object.keys(m).length) d.components = { ...d.components, ...m }; // a main's edit reaches its copies here, and below on the file's other pages
   if (JSON.stringify(d) === JSON.stringify(row.doc)) throw new Error("That changes nothing in the scene");
   await db(env, "rpc/scene_save", { method: "POST", body: JSON.stringify({ sid: row.id, uid: row.user_id, new_doc: d }) });
+  if (Object.keys(m).length && JSON.stringify(m) !== JSON.stringify(mainsOf(clean(row.doc) ?? { layers: [] })) && row.file_id)
+    for (const o of await db(env, `scenes?file_id=eq.${row.file_id}&id=neq.${row.id}&user_id=eq.${row.user_id}&select=id,doc`)) {
+      const c = { ...o.doc?.components, ...m };
+      if (o.doc && JSON.stringify(c) !== JSON.stringify(o.doc.components)) await db(env, `scenes?id=eq.${o.id}`, { method: "PATCH", body: JSON.stringify({ doc: { ...o.doc, components: c } }) });
+    }
   return d;
 }
 const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg,
+  ...(d.components && { components: Object.fromEntries(Object.entries(d.components).map(([id, c]) => [id, { name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) }])) }),
   layers_bottom_to_top: d.layers.map((L) => ({ ...L, ...(L.src !== undefined && { src: "(image)" }) })) });
 // What an edit answers (with a picture of the result): the scene in brief, not the whole document again, which would fill the agent's context in a few dozen edits.
 const brief = (row, d, extra) => text({ ...extra, scene: row.id, duration: d.duration, loop: d.loop, layers_bottom_to_top: d.layers.map((L) => L.id) });
@@ -151,7 +158,8 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   fillType: { type: "string", enum: FILL_TYPES }, fill2: COLOR,
   angle: { type: "number" },
   gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
-  blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" } } };
+  blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" },
+  component: { type: "string" }, start: { type: "number" }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -159,7 +167,7 @@ const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
   if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
-    : p === "text" || p === "name" || p === "parent" || p === "font" ? typeof v !== "string" : p === "hidden" || p === "wrap" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "hidden" || p === "wrap" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
   if (!L.parent) return;
@@ -217,7 +225,7 @@ const TOOLS = [
       return [{ type: "image", data, mimeType: type }, ...text("Reference set: work toward this. The critiques will compare against it.")];
     } },
   { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the canvas, or relative to the parent's centre).",
-    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text", "camera"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
+    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text", "camera", "instance"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const it of a.layers) {
@@ -323,6 +331,15 @@ const TOOLS = [
       if (a.ops?.length) await save(env, row, d);
       return text({ points });
     } },
+  { name: "make_component", description: 'Make a layer (with what is attached to it) a main component, or with off: true stop. Copies are add_layers type "instance" with props component (the id this returns), x/y, scale, start (s), overrides {partId: {text, fill, hidden}}; changing the main updates every copy on every page of the file. guide "components".',
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, off: { type: "boolean" } }, ["layer"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer);
+      if (L.type === "instance" || L.type === "camera") throw new Error(`A ${L.type} can't be a component`);
+      a.off ? delete L.component : (L.component ||= newId());
+      const out = await save(env, row, d);
+      return brief(row, out, { component: L.component ?? null, parts: out.components?.[L.component]?.layers.map((x) => x.id) });
+    } },
   { name: "remove_layers", description: 'Delete layers in one step, like deleting a group: each one goes with everything attached to it (its children). layers: ids, or ["*"] to clear the whole canvas.', inputSchema: obj({ scene: SCENE, layers: { type: "array", items: { type: "string" }, minItems: 1 } }, ["layers"]),
     annotations: { destructiveHint: true },
     run: async (a, { env, uid }) => {
@@ -390,7 +407,7 @@ const TOOLS = [
 ];
 
 // Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["simulate", "sculpt", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
