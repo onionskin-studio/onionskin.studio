@@ -52,7 +52,7 @@ export function Home({ s }) {
             {list.map(({ f, ps, top, edited, opened }) => (
               <li key={f.id} className="group relative">
                 <button type="button" onClick={() => E.openScene(top.id)} className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  <div className="aspect-[16/10] overflow-hidden rounded-lg border bg-white transition-shadow group-hover:shadow-md">
+                  <div className="aspect-[16/10] overflow-hidden rounded-xl border bg-white transition-shadow group-hover:shadow-md">
                     {s.thumbs[top.id] ? <img src={s.thumbs[top.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
                   </div>
                   <p className="mt-2 truncate pr-8 text-sm font-medium">{f.name}</p>

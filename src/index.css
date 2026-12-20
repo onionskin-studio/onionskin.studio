@@ -6,7 +6,7 @@
 
 /* Onionskin's tokens: a quiet neutral workspace so the artwork is the loudest thing on screen, one violet accent for selection and the agent. */
 :root {
-  --radius: 0.5rem;
+  --radius: 0.75rem; /* design system: lg 12 (full-size buttons), xl 16 (cards), md 10 (compact controls) */
   --background: oklch(0.985 0.002 286);
   --foreground: oklch(0.21 0.006 286);
   --card: oklch(1 0 0);
