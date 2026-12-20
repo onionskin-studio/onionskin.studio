@@ -30,7 +30,7 @@ export function Toolbar({ s }) {
   const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile), page = E.pageOf(s.sceneId);
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
-      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
         {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
         <span aria-hidden className="relative size-4"><span className="absolute inset-0 rounded-full bg-primary/25" /><span className="absolute inset-[3px] rounded-full bg-primary" /></span>
         <span className={studio ? "max-md:hidden" : ""}>onionskin</span>
