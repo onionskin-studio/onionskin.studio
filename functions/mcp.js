@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -467,6 +467,29 @@ const TOOLS = [
         }
       }
       throw new Error("Unknown action");
+    } },
+  { name: "check_playback", description: "Check the motion before it ships, at 60 fps over the whole loop: the loop seam (what jumps when it wraps), pops (a layer jumping between two frames, or flashing in and out), parts cut off by the frame's edge (or a clip), and moves too fast for the animated SVG's 30 fps. Each finding names the layer, the time and how much. For playable previews, share_link gives a link that plays.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+    run: async (a, { env, uid }) => {
+      const { doc: d0 } = await load(env, uid, a.scene), doc = expand(d0), fps = 60, n = Math.max(2, Math.round(d0.duration * fps)), ts = [...Array(n + 1).keys()].map((k) => (k * d0.duration) / n);
+      const parts = doc.layers.filter((L) => !["camera", "group", "instance"].includes(L.type) && !L.hidden), out = { seam: [], pops: [], cutOff: [], fast: [] }, r1 = (v) => Math.round(v * 10) / 10;
+      const where = (L, t) => { const m = matrix(doc, L, t), b = box(L, t, ...(L.type === "text" ? [L.w, L.size * 1.2] : [L.w, L.h])); const c = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([u, v]) => apply(m, u, v)); return { x: m[4], y: m[5], o: alpha(doc, L, t), c }; };
+      for (const L of parts) {
+        const S = ts.map((t) => where(L, t)), name = L.of ? `${doc.layers.find((x) => x.id === L.of)?.name ?? L.of} › ${L.name}` : L.name;
+        if (d0.loop) { const A = S[0], B = S[n], j = Math.hypot(A.x - B.x, A.y - B.y); if (j > 1.5 || Math.abs(A.o - B.o) > 0.1) out.seam.push({ layer: name, jumpPx: r1(j), opacity: [r1(B.o), r1(A.o)] }); }
+        let worst = null, fast = 0;
+        for (let k = 1; k <= n; k++) {
+          const v = Math.hypot(S[k].x - S[k - 1].x, S[k].y - S[k - 1].y), prev = k > 1 ? Math.hypot(S[k - 1].x - S[k - 2].x, S[k - 1].y - S[k - 2].y) : v, next = k < n ? Math.hypot(S[k + 1].x - S[k].x, S[k + 1].y - S[k].y) : v;
+          if (v > 30 && v > 4 * Math.max(prev, next, 2) && (!worst || v > worst.px)) worst = { t: r1(ts[k]), px: r1(v) };
+          fast = Math.max(fast, v * 2); // px per 30 fps frame
+        }
+        if (worst) out.pops.push({ layer: name, at: worst.t, jumpPx: worst.px });
+        if (fast > 80) out.fast.push({ layer: name, pxPerFrameAt30fps: Math.round(fast) });
+        const cut = ts.find((t, k) => S[k].o > 0.05 && S[k].c.some(([x, y]) => x < -1 || y < -1 || x > d0.w + 1 || y > d0.h + 1) && S[k].c.some(([x, y]) => x > 0 && y > 0 && x < d0.w && y < d0.h));
+        if (cut !== undefined) out.cutOff.push({ layer: name, from: r1(cut) });
+      }
+      const sum = Object.entries(out).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k}`).join(", ");
+      const cap = (v) => (v.length > 10 ? [...v.slice(0, 10), `…and ${v.length - 10} more`] : v); // a whole entrance that restarts at the seam is one finding, not forty
+      return text({ verdict: sum ? `Found: ${sum}. Cut-off parts are fine if they're meant to slide in or out of frame (or scroll); a seam jump is fine for a one-shot entrance (set loop false).` : "Clean: no seam jumps, pops, cut-off parts or too-fast moves.", ...Object.fromEntries(Object.entries(out).map(([k, v]) => [k, cap(v)])) });
     } },
   { name: "export_svg", description: "Production export: the scene as one animated SVG that plays exactly what the editor draws (nested layers, cameras, 3D, clips, path morphs, easing; sampled at fps), plus a static fallback (its frame at poster time). Returns two download links (valid an hour) and an embed snippet. transparent: no background; id: a prefix for every id inside (two embeds on a page never clash). Text is outlines, so no fonts are needed.",
     inputSchema: obj({ scene: SCENE, fps: { type: "number", description: "samples per second, 6-60 (default 30)" }, transparent: { type: "boolean" }, id: { type: "string", description: "id prefix, letters and digits (default os)" }, poster: { type: "number", description: "the static fallback's time in s (default 0)" } }), annotations: RO,
