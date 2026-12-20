@@ -921,7 +921,8 @@ export function preview(cid, C, t) {
     p = { C, doc: { ...tmp, w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad), duration: dur + 0.6, bg: "#ffffff" } };
     previews.set(cid, p);
   }
-  return { src: frameSvg_(p.doc, t < 0 ? p.doc.duration / 2 : t % p.doc.duration), // t < 0: a still from the middle w: p.doc.w, h: p.doc.h, duration: p.doc.duration };
+  // t < 0: a still from the middle
+  return { src: frameSvg_(p.doc, t < 0 ? p.doc.duration / 2 : t % p.doc.duration), w: p.doc.w, h: p.doc.h, duration: p.doc.duration };
 }
 export const copiesOf = (cid) => [doc, ...Object.values(board)].reduce((n, d) => n + d.layers.filter((L) => L.type === "instance" && L.component === cid).length, 0);
 export async function editMain(cid) { // go to the frame of this file where the main is, and select it
