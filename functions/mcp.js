@@ -3,6 +3,7 @@
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
 import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
+import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
@@ -101,7 +102,12 @@ async function critRound(kind, a, { env, uid }) {
   await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: kind === "design" ? { ...all, design: me } : { ...me, design: all.design } }) });
   const lens = C.lenses[Math.min(n, C.lenses.length) - 1], next = n < 3 ? `At least ${3 - n} more round${n === 2 ? "" : "s"} to go.` : "Stop when nothing would make it better.";
   const d = row.doc, img = kind === "design" ? await filmstrip(d, [clamp(+a.at || 0, 0, d.duration)], 640) : await filmstrip(d, evenly(d, 8), 320);
-  return [{ type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
+  // Judge against a target, not in a vacuum: the scene's reference, or for a drawing with none, the house style.
+  const ref = /^data:(image\/[\w+]+);base64,(.+)$/.exec((await db(env, `scenes?id=eq.${row.id}&select=ref`))[0]?.ref ?? "");
+  const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
+  const vs = ref ? `The first picture is the target (the scene's reference), the second the work. First list what's different from the target, biggest first (proportions, shapes, colours, line, pose${kind === "design" ? "" : ", and how the motion would feel"}): those differences are what fail.`
+    : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
+  return [...target, { type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
 
 // ---- the tools ----
@@ -145,11 +151,32 @@ const TOOLS = [
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
       return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`)];
     } },
-  { name: "new_scene", description: "Start a new scene (it becomes the open one). demo: start from the bouncing-ball demo instead of an empty canvas.", inputSchema: obj({ name: { type: "string" }, demo: { type: "boolean" } }, ["name"]),
+  { name: "new_scene", description: `Start a new scene (it becomes the open one). example: start from one of the house examples, hand-tuned in the house style, rather than a blank canvas: ${Object.entries(EXAMPLES).map(([k, x]) => `${k} (${x.about})`).join("; ")}. demo: the plain bouncing-ball demo.`,
+    inputSchema: obj({ name: { type: "string" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
     run: async (a, { env, uid }) => {
-      const d = a.demo ? demo() : { ...demo(), layers: [] };
+      const d = a.example ? EXAMPLES[a.example].doc() : a.demo ? demo() : { ...demo(), layers: [] };
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d }) });
       return text({ created: row.id, name: row.name });
+    } },
+  { name: "apply_motion", description: `Key a proven motion onto a rig instead of guessing timings: ${Object.entries(MOTIONS).map(([k, m]) => `${k}: ${m.about}`).join("; ")}. roles map each role to a layer id (or a list of ids); roles left out are skipped. Values are offsets from where each layer is at \`at\`; size scales them (negative mirrors). Cycles repeat to the end of the scene. Keys already in the span are replaced. Tune the result with set_keyframes.`,
+    inputSchema: obj({ scene: SCENE, motion: { type: "string", enum: Object.keys(MOTIONS) }, roles: { type: "object", additionalProperties: { type: ["string", "array"], items: { type: "string" } } }, at: { type: "number", description: "start, seconds (default 0)" }, size: { type: "number", description: "default 1" } }, ["motion", "roles"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = applyMotion(structuredClone(row.doc), a.motion, a.roles, clamp(+a.at || 0, 0, row.doc.duration), Number.isFinite(a.size) ? a.size : 1);
+      return brief(row, await save(env, row, d), { keyed: Object.keys(MOTIONS[a.motion].tracks).filter((r) => a.roles[r]) });
+    } },
+  { name: "set_reference", description: "Give the scene a reference picture to work toward: the user sees it faintly behind the canvas, and both critiques put it next to the work. url: an https png, jpeg, webp or gif up to 1MB (a picture of the look the user describes); clear: true removes it.",
+    inputSchema: obj({ scene: SCENE, url: { type: "string" }, clear: { type: "boolean" } }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), put = (ref) => db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ ref }) });
+      if (a.clear) return await put(null), text("Reference removed.");
+      if (!/^https:\/\//.test(a.url ?? "")) throw new Error("Pass url (https), or clear: true");
+      const r = await fetch(a.url, { headers: { accept: "image/png,image/jpeg,image/webp,image/gif" } }).catch(() => null), type = (r?.headers.get("content-type") ?? "").split(";")[0].trim();
+      if (!r?.ok || !/^image\/(png|jpeg|webp|gif)$/.test(type)) throw new Error(`That URL isn't a picture (${r?.status ?? "unreachable"} ${type})`);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length > 1e6) throw new Error("That picture is over 1MB: find a smaller one");
+      const data = b64(buf);
+      await put(`data:${type};base64,${data}`);
+      return [{ type: "image", data, mimeType: type }, ...text("Reference set: work toward this. The critiques will compare against it.")];
     } },
   { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the 640×400 canvas, or relative to the parent's centre).",
     inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
@@ -289,7 +316,7 @@ const TOOLS = [
 ];
 
 // Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layer", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layer", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.

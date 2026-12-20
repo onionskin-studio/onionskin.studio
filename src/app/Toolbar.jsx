@@ -1,9 +1,9 @@
 import { useRef } from "react";
-import { Circle, Download, FilePlus2, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { Circle, Download, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
 
@@ -11,7 +11,7 @@ const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], [
 const run = (label, fn) => toast.promise(fn(), { loading: label, success: "Downloaded", error: (e) => e.message || "Something went wrong" });
 
 export function Toolbar({ s }) {
-  const file = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
       <h1 className="mr-3"><a href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
@@ -35,7 +35,24 @@ export function Toolbar({ s }) {
           <Tip label="Undo" keys={`${mod}Z`}><Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={!s.canUndo} onClick={E.undo}><Undo2 /></Button></Tip>
           <Tip label="Redo" keys={`${mod}⇧Z`}><Button variant="ghost" size="icon-sm" aria-label="Redo" disabled={!s.canRedo} onClick={E.redo}><Redo2 /></Button></Tip>
           <div className="ml-auto flex items-center gap-1.5">
-            <Tip label="Start over with the demo"><Button variant="ghost" size="sm" onClick={() => confirm("Start over with the demo? You can undo this.") && E.newDoc()}><FilePlus2 /> <span className="max-sm:sr-only">New</span></Button></Tip>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Reference image"><Frame /> <span className="max-sm:sr-only">Reference</span></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">A picture to work toward: shown faintly behind the canvas, and the agent compares against it.</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => refFile.current.click()}>{s.ref ? "Replace" : "Choose"} reference image…</DropdownMenuItem>
+                <DropdownMenuItem disabled={!s.ref} onSelect={() => E.setRef(null)}>Remove reference</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <input ref={refFile} type="file" accept="image/*" hidden onChange={(e) => (E.setRef(e.target.files[0]), (e.target.value = ""))} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><FilePlus2 /> <span className="max-sm:sr-only">New</span></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start over from (you can undo this)</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => E.newDoc()}>The bouncing-ball demo</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {Object.entries(E.EXAMPLES).map(([k, x]) => <DropdownMenuItem key={k} onSelect={() => E.newDoc(k)}>{x.name}</DropdownMenuItem>)}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button variant="outline" size="sm" onClick={E.copyShare}><Link2 /> <span className="max-sm:sr-only">Share</span></Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button size="sm"><Download /> <span className="max-sm:sr-only">Export</span></Button></DropdownMenuTrigger>

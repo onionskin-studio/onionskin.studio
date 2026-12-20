@@ -1,9 +1,10 @@
 // Onionskin's editor engine: the document, undo, the canvas (draw, select, drag, pen, point editing), playback, export and the cloud.
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
+import { EXAMPLES } from "../examples.js";
 import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
-export { FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, at, easeOf, layer };
+export { FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
 let version = 0, onion = true;
 const subs = new Set();
@@ -13,7 +14,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, user, scenes, sceneId, agentOn, viewer, shareHash });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash });
 
 // ---- drawing ----
 const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
@@ -75,6 +76,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
 function paint() {
   if (!g) return;
   draw(g, T, DPR);
+  if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
   if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
   if (pen) return drawPen();
   const L = cur();
@@ -145,7 +147,22 @@ export async function addImage(f) {
 }
 export const undo = () => swap(past, future);
 export const redo = () => swap(future, past);
-export const newDoc = () => { snap(), (doc = demo()), (sel = selKey = pe = null), (T = 0), rebuild(); };
+export const newDoc = (ex) => { snap(), (doc = EXAMPLES[ex]?.doc() ?? demo()), (sel = selKey = pe = null), (T = 0), rebuild(); };
+// The reference: a picture the scene works toward (the agent's critiques compare against it), stored with the scene.
+let refImg = null;
+const showRef = (src) => { refImg = src ? Object.assign(new Image(), { src, onload: paint }) : null; notify(), paint(); };
+export async function setRef(f) {
+  if (!f && !refImg) return;
+  if (!sceneId) return toast("Sign in to keep a reference with the scene");
+  let src = null;
+  if (f) try {
+    const bm = await createImageBitmap(f), s = Math.min(1, 800 / Math.max(bm.width, bm.height)), c = document.createElement("canvas");
+    (c.width = Math.round(bm.width * s)), (c.height = Math.round(bm.height * s)), c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height);
+    src = c.toDataURL("image/jpeg", 0.85);
+  } catch { return toast("That image couldn't be read"); }
+  const { error } = await sb.from("scenes").update({ ref: src }).eq("id", sceneId);
+  error ? toast("Couldn't save the reference: " + error.message) : showRef(src);
+}
 
 // ---- the canvas: select, move, scale, rotate ----
 const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
@@ -499,11 +516,12 @@ async function cloudSave() { // the user's edit: saved, and the agent's critique
 }
 async function pull(id = sceneId, touch = false) { // open a scene, or take the agent's change to it
   if (!id) return;
-  const { data } = await sb.from("scenes").select("id,doc").eq("id", id).maybeSingle();
+  const { data } = await sb.from("scenes").select("id,doc,ref").eq("id", id).maybeSingle();
   const d = clean(data?.doc);
   if (!d) return toast("Couldn't open that scene");
   const j = JSON.stringify(d), fresh = sceneId === id;
   (sceneId = id), (savedJSON = j);
+  if ((data.ref ?? null) !== (refImg?.src ?? null)) showRef(data.ref);
   if (j !== JSON.stringify(doc)) {
     clearTimeout(cloudTimer), pause(), snap(), (doc = d), (selKey = null);
     if (!cur()) sel = null;
