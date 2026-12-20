@@ -6,18 +6,16 @@ import { Separator } from "@/components/ui/separator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
-import { Settings } from "./Settings";
 
 const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["path", "Path", Spline]];
 const run = (label, fn) => toast.promise(fn(), { loading: label, success: "Downloaded", error: (e) => e.message || "Something went wrong" });
 
 export function Toolbar({ s }) {
-  const [settings, setSettings] = useState(false), [noPic, setNoPic] = useState(false);
+  const [noPic, setNoPic] = useState(false);
   const pic = s.user?.user_metadata?.avatar_url || s.user?.user_metadata?.picture; // a Google sign-in's profile photo
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
   const me = s.user && <>
-              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
-              <Settings s={s} open={settings} onOpenChange={setSettings} />
+              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={E.openSettings}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
   </>;
   const studio = s.user && !s.home;
   return (

@@ -14,7 +14,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings });
 
 // ---- drawing ----
 const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
@@ -514,7 +514,7 @@ async function fromLink() {
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], agentOn = false, viewer = false;
-let home = !/[?&]s=/.test(location.search) && !shareHash, thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
+let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
   if (!user || !sceneId) return;
   const j = JSON.stringify(doc);
@@ -552,24 +552,26 @@ async function signedIn(session) {
   let list = await listScenes();
   const created = !list.length || shared;
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
+  if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
   const want = new URLSearchParams(location.search).get("s"), id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
   if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), listScenes();
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
-  channel = sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe();
-  loadBar();
+  subscribe_(), loadBar();
 }
+const subscribe_ = () => (channel ??= sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe());
 sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
 export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {
-  if (location.search !== "?s=" + id) history.pushState(null, "", "/app?s=" + id);
-  (home = false), notify(), await pull(id, true), listScenes();
+  if (location.pathname + location.search !== "/app?s=" + id) history.pushState(null, "", "/app?s=" + id);
+  (settings = home = false), notify(), await pull(id, true), listScenes();
 };
+export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
 export const goHome = async () => {
-  if (location.search) history.pushState(null, "", "/app");
-  pause(), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
+  if (location.pathname !== "/app" || location.search) history.pushState(null, "", "/app");
+  pause(), (settings = false), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
 };
-addEventListener("popstate", () => { const id = new URLSearchParams(location.search).get("s"); if (user) id ? openScene(id) : goHome(); });
+addEventListener("popstate", () => { const id = new URLSearchParams(location.search).get("s"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
 async function loadThumbs() { // each scene's middle frame, drawn here from its saved doc
   const { data } = await sb.from("scenes").select("id,doc");
   for (const r of data ?? []) { const d = clean(r.doc); if (d) thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2)); }

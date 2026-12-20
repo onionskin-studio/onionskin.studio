@@ -6,6 +6,7 @@ import { Inspector } from "./Inspector";
 import { AgentPanel } from "./AgentPanel";
 import { Timeline } from "./Timeline";
 import { Home } from "./Home";
+import { Settings } from "./Settings";
 
 export default function App() {
   const s = useEngine();
@@ -21,7 +22,7 @@ export default function App() {
     return (
       <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">
         <Toolbar s={s} />
-        <Home s={s} />
+        {s.settings ? <Settings s={s} /> : <Home s={s} />}
       </div>
     );
   // phones: watch, scrub, share and export; editing happens in the chat bar, so the editing panels are desktop-only

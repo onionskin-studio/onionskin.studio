@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { Dialog } from "radix-ui";
-import { Copy, LogOut, Plus, Sparkles, X } from "lucide-react";
+import { ChevronLeft, Copy, LogOut, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import * as E from "@/engine";
@@ -8,8 +7,8 @@ import * as E from "@/engine";
 const MCP = "https://onionskin.studio/mcp";
 const H = ({ children }) => <h3 className="mb-1 text-sm font-medium">{children}</h3>;
 
-// Account, the agent's on/off, and connecting Onionskin to other AI apps: kept out of the studio until you need them.
-export function Settings({ s, open, onOpenChange }) {
+// /settings: account, the agent's on/off, and connecting Onionskin to other AI apps, kept out of the studio until you need them.
+export function Settings({ s }) {
   const [apps, setApps] = useState([]), [tok, setTok] = useState(null), load = () => E.connectedApps().then(setApps);
   const label = (n) => n.replace(/^(oauth|token):/, ""), make = async () => {
     const n = prompt("Name the token (where you'll use it, e.g. my-laptop)", "")?.trim().replace(/[^\w .-]/g, "").slice(0, 40);
@@ -18,17 +17,15 @@ export function Settings({ s, open, onOpenChange }) {
     const t = await E.newToken(n);
     if (t) setTok(t), load();
   };
-  useEffect(() => { if (open) load(); else setTok(null); }, [open]);
+  useEffect(() => { if (s.user) load(); }, [s.user]);
   const apps_ = apps.filter((a) => a.name.startsWith("oauth:")), tokens = apps.filter((a) => !a.name.startsWith("oauth:"));
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/30" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[min(28rem,calc(100vw-2rem))] -translate-1/2 overflow-y-auto rounded-xl border bg-card p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold">Settings</Dialog.Title>
-          <Dialog.Description className="mb-4 text-xs text-muted-foreground">Signed in as {s.user?.email}</Dialog.Description>
-          <Dialog.Close asChild><Button variant="ghost" size="icon-sm" aria-label="Close" className="absolute right-3 top-3"><X /></Button></Dialog.Close>
-
+    <main className="min-h-0 overflow-y-auto px-4 pb-36 pt-6 sm:px-8">
+      <div className="mx-auto max-w-xl">
+        <a href="/app" onClick={(e) => (e.preventDefault(), E.goHome())} className="-ml-1 mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" aria-hidden /> Your scenes</a>
+        <h2 className="text-xl font-semibold tracking-tight">Settings</h2>
+        <p className="mb-6 text-sm text-muted-foreground">Signed in as {s.user?.email ?? "…"}</p>
+        <div className="rounded-xl border bg-card px-5 [&>section:first-child]:border-t-0">
           <section className="border-t py-4">
             <H><Sparkles className="mr-1.5 inline size-3.5 text-primary" aria-hidden />Animation director</H>
             <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
@@ -36,7 +33,7 @@ export function Settings({ s, open, onOpenChange }) {
             </p>
             {s.agentOn
               ? <Button variant="outline" size="sm" onClick={() => confirm("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.") && E.turnOff()}>Turn off the agent</Button>
-              : <Button size="sm" onClick={() => (onOpenChange(false), E.turnOn())}><Sparkles /> Turn on the agent</Button>}
+              : <Button size="sm" onClick={E.turnOn}><Sparkles /> Turn on the agent</Button>}
           </section>
 
           <section className="border-t py-4">
@@ -66,12 +63,12 @@ export function Settings({ s, open, onOpenChange }) {
             <Button variant="outline" size="sm" onClick={make}><Plus /> New token</Button>
           </section>
 
-          <section className="border-t pt-4">
+          <section className="border-t py-4">
             <Button variant="ghost" size="sm" className="-ml-2" onClick={E.signOut}><LogOut /> Sign out</Button>
           </section>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </div>
+      </div>
+    </main>
   );
 }
 
