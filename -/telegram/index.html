@@ -29,7 +29,7 @@ else {
   if (error) ($("title").textContent = "Couldn't connect"), ($("msg").textContent = `${error.message}. Try Connect Telegram in the chat bar again.`);
   else {
     $("open").href = `https://t.me/OnionskinStudioBot?start=${code}`;
-    addEventListener("visibilitychange", () => { if (document.hidden) ($("title").textContent = "Telegram is open"), ($("msg").textContent = "You can close this tab."), ($("open").hidden = true); });
+    addEventListener("visibilitychange", () => { if (document.hidden) ($("title").textContent = "Telegram is open"), ($("msg").textContent = "You can close this tab."), ($("open").hidden = true), close(); }); // close() only works on a tab the bar opened; elsewhere the message stays
     location.href = `tg://resolve?domain=OnionskinStudioBot&start=${code}`;
     setTimeout(() => { if (!document.hidden) $("open").hidden = false; }, 2000);
   }
