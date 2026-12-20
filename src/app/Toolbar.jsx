@@ -1,16 +1,18 @@
-import { useRef } from "react";
-import { ChevronDown, Circle, Download, LogOut, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { ChevronDown, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
+import { Settings } from "./Settings";
 
 const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["path", "Path", Spline]];
 const run = (label, fn) => toast.promise(fn(), { loading: label, success: "Downloaded", error: (e) => e.message || "Something went wrong" });
 
 export function Toolbar({ s }) {
+  const [settings, setSettings] = useState(false);
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
@@ -18,7 +20,7 @@ export function Toolbar({ s }) {
         <span aria-hidden className="relative size-4"><span className="absolute inset-0 rounded-full bg-primary/25" /><span className="absolute inset-[3px] rounded-full bg-primary" /></span>
         <span className={s.user ? "max-md:hidden" : ""}>onionskin</span>
       </a></h1>
-      {s.user && ( // the scene's name up top, like a file name: switch scenes, start one, sign out
+      {s.user && ( // the scene's name up top, like a file name: switch scenes or start one
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-64 max-md:max-w-36"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{s.scenes.find((r) => r.id === s.sceneId)?.name ?? "Scene"}</span><ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto">
@@ -28,7 +30,6 @@ export function Toolbar({ s }) {
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new scene", "Untitled"))}><Plus /> New scene…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={E.signOut}><LogOut /> Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -76,6 +77,10 @@ export function Toolbar({ s }) {
                 <DropdownMenuItem onSelect={E.exportSvg}>This frame as SVG</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {s.user && <>
+              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{s.user.email?.[0] ?? "?"}</Button></Tip>
+              <Settings s={s} open={settings} onOpenChange={setSettings} />
+            </>}
           </div>
         </>
       )}
