@@ -10,7 +10,7 @@ const depth = (doc, L) => { let n = 0; for (let p = L; p?.parent && n < 6; p = d
 export function LayersPanel({ s }) {
   const list = [...s.doc.layers].reverse();
   return (
-    <aside aria-labelledby="layers-h" className="flex min-h-0 flex-col border-r bg-card max-md:hidden">
+    <aside aria-labelledby="layers-h" className="flex min-h-0 flex-1 flex-col border-r bg-card">
       <h2 id="layers-h" className="flex h-10 shrink-0 items-center justify-between px-3 text-xs font-medium text-muted-foreground">
         Layers <span className="tabular-nums">{list.length}</span>
       </h2>
