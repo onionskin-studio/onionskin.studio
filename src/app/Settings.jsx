@@ -11,9 +11,9 @@ const H = ({ children }) => <h3 className="mb-1 text-sm font-medium">{children}<
 export function Settings({ s }) {
   const [apps, setApps] = useState([]), [tok, setTok] = useState(null), load = () => E.connectedApps().then(setApps);
   const label = (n) => n.replace(/^(oauth|token):/, ""), make = async () => {
-    const n = prompt("Name the token (where you'll use it, e.g. my-laptop)", "")?.trim().replace(/[^\w .-]/g, "").slice(0, 40);
+    const n = (await E.askFor("Name the token (where you'll use it, e.g. my-laptop)", "", { ok: "Create" }))?.trim().replace(/[^\w .-]/g, "").slice(0, 40);
     if (!n) return;
-    if (apps.some((a) => a.name === `token:${n}`) && !confirm(`Replace the token "${n}"? The old one stops working.`)) return;
+    if (apps.some((a) => a.name === `token:${n}`) && !(await E.sure(`Replace the token "${n}"? The old one stops working.`, { ok: "Replace", danger: true }))) return;
     const t = await E.newToken(n);
     if (t) setTok(t), load();
   };
@@ -31,7 +31,7 @@ export function Settings({ s }) {
               {s.agentOn ? "On. It answers in the chat bar and runs on your own Claude account." : "Off. Turn it on to get critiques and animate by asking; it runs on your own Claude account and setup takes a couple of minutes."}
             </p>
             {s.agentOn
-              ? <Button variant="outline" size="sm" onClick={() => confirm("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.") && E.turnOff()}>Turn off the agent</Button>
+              ? <Button variant="outline" size="sm" onClick={async () => (await E.sure("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.", { ok: "Turn off", danger: true })) && E.turnOff()}>Turn off the agent</Button>
               : <Button size="sm" onClick={E.turnOn}><Sparkles /> Turn on the agent</Button>}
           </section>
 
@@ -85,7 +85,7 @@ const Keys = ({ list, label, load, what }) => (
     {list.map((a) => (
       <li key={a.name} className="flex items-center gap-2 py-1 pl-3 pr-1 text-sm">
         <span className="min-w-0 flex-1 truncate">{label(a.name)}{a.keys > 1 && <span className="text-muted-foreground"> · {a.keys} sign-ins</span>}</span>
-        <Button variant="ghost" size="sm" onClick={() => confirm(what === "app" ? `Disconnect ${label(a.name)}? Everywhere it's signed in will have to sign in again.` : `Revoke the token "${label(a.name)}"? Anything using it stops working.`) && E.disconnectApp(a.name).then(load)}>{what === "app" ? "Disconnect" : "Revoke"}</Button>
+        <Button variant="ghost" size="sm" onClick={async () => (await E.sure(what === "app" ? `Disconnect ${label(a.name)}? Everywhere it's signed in will have to sign in again.` : `Revoke the token "${label(a.name)}"? Anything using it stops working.`, { ok: what === "app" ? "Disconnect" : "Revoke", danger: true })) && E.disconnectApp(a.name).then(load)}>{what === "app" ? "Disconnect" : "Revoke"}</Button>
       </li>
     ))}
   </ul>

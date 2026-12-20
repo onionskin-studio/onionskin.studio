@@ -29,7 +29,7 @@ export function Home({ s }) {
           <DropdownMenu>{/* one button for everything new: a file (blank or from an example), or a project */}
             <DropdownMenuTrigger asChild><Button aria-label="New"><Plus /> <span className="max-sm:hidden">New</span></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new file", "Untitled"))}><Plus /> Blank file…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => E.newScene()}><Plus /> Blank file…</DropdownMenuItem>
               {!P && <DropdownMenuItem onSelect={E.newProject}><FolderPlus /> Project…</DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start from an example</DropdownMenuLabel>

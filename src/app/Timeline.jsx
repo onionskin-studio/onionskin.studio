@@ -37,9 +37,9 @@ export function Timeline({ s }) {
         {s.selKey && (
           <div className="ml-auto flex items-center gap-2 rounded-md bg-accent/60 py-0.5 pl-3 pr-0.5">
             <span className="text-xs text-accent-foreground">Ease into key</span>
-            <Select value={ease} onValueChange={(v) => {
+            <Select value={ease} onValueChange={async (v) => {
               if (v !== CUSTOM) return E.setEase(v);
-              const c = prompt("cubic-bezier(x1, y1, x2, y2), x values 0–1", "cubic-bezier(0.3,0,0.2,1)")?.replace(/\s/g, "");
+              const c = (await E.askFor("cubic-bezier(x1, y1, x2, y2), x values 0–1", "cubic-bezier(0.3,0,0.2,1)", { ok: "Use" }))?.replace(/\s/g, "");
               if (c) E.setEase(c);
             }}>
               <SelectTrigger size="sm" aria-label="Ease into this key" className="h-7 w-52 bg-card text-xs shadow-none"><SelectValue /></SelectTrigger>

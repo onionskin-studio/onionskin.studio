@@ -5,6 +5,8 @@ import { SIMS, simulate } from "../physics.js";
 import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
+import { ask as askFor, sure } from "./dialog.js";
+export { askFor, sure };
 import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS } from "../fonts.js";
 export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
@@ -166,10 +168,12 @@ export async function uploadFont(L, f) {
   if (!f || !user) return;
   let F;
   try { F = parseFont(await f.arrayBuffer()); } catch (e) { return toast(e.message); }
-  const family = prompt("Font family name (as it should appear in the Font menu)", f.name.replace(/\.(ttf|otf)$/i, "").replace(/[-_](regular|bold|medium|semibold|light|black|thin|\d{3}).*$/i, ""))?.trim().slice(0, 60);
+  const family = (await askFor("Font family name (as it should appear in the Font menu)", f.name.replace(/\.(ttf|otf)$/i, "").replace(/[-_](regular|bold|medium|semibold|light|black|thin|\d{3}).*$/i, "")))?.trim().slice(0, 60);
   if (!family) return;
-  const weight = Math.round(clamp(+prompt("Its weight (100–900: 400 regular, 700 bold)", /bold/i.test(f.name) ? "700" : "400") || 400, 100, 900) / 100) * 100;
-  if (!confirm(`Only upload fonts you're licensed to use on the web. "${family}" ${weight} will be stored with an unlisted public link, so previews, exports and share links can draw it. Continue?`)) return;
+  const w = await askFor("Its weight (100–900: 400 regular, 700 bold)", /bold/i.test(f.name) ? "700" : "400");
+  if (w === null) return;
+  const weight = Math.round(clamp(+w || 400, 100, 900) / 100) * 100;
+  if (!(await sure(`Only upload fonts you're licensed to use on the web. "${family}" ${weight} will be stored with an unlisted public link, so previews, exports and share links can draw it. Continue?`, { ok: "Upload" }))) return;
   const path = `${user.id}/${crypto.randomUUID()}.ttf`, { error } = await sb.storage.from("fonts").upload(path, f, { contentType: "font/ttf" });
   if (error) return toast("Couldn't upload the font: " + error.message);
   snap(), (doc.fonts = [...(doc.fonts ?? []).filter((x) => !(x.family === family && x.weight === weight)), { family, weight, url: sb.storage.from("fonts").getPublicUrl(path).data.publicUrl }]);
@@ -582,7 +586,7 @@ export const exportVideo = async () => {
 };
 const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 export const shareUrl = (r) => `${location.origin}/s/${r.share}`;
-const copy = async (url, msg) => { try { await navigator.clipboard.writeText(url), toast(msg); } catch { prompt("Copy this link", url); } };
+const copy = async (url, msg) => { try { await navigator.clipboard.writeText(url), toast(msg); } catch { askFor("Copy this link", url, { ok: "Done" }); } };
 export const publish = async (id = sceneId) => { // a link that plays this scene's latest version, until unpublished
   const r = scenes.find((x) => x.id === id);
   if (r?.share) return copy(shareUrl(r), "Link copied");
@@ -697,7 +701,7 @@ async function loadThumbs() { // each scene's middle frame, drawn here from its 
 }
 // A new file (its first page; the database makes the file), in the project you're in.
 export const newScene = async (name, ex) => {
-  name = name?.trim();
+  name = (name ?? (await askFor("Name the new file", "Untitled", { ok: "Create" })))?.trim();
   if (!name) return;
   const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id,file_id").single();
   if (error) return toast(error.message);
@@ -713,11 +717,11 @@ export const addPage = async () => {
   const { data, error } = await sb.from("scenes").insert({ name: `Page ${n}`, file_id: f.id, doc: { ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), ...(doc.components && { components: doc.components }), layers: [] } }).select("id").single();
   error ? toast(error.message) : openScene(data.id);
 };
-const ask = (what, now) => prompt(what, now)?.trim().slice(0, 80);
-export const renameFile = async (f) => { const name = ask("Rename the file", f.name); if (name && name !== f.name) await sb.from("files").update({ name }).eq("id", f.id), listScenes(); };
+const ask = async (what, now) => (await askFor(what, now, { ok: "Save" }))?.trim().slice(0, 80);
+export const renameFile = async (f) => { const name = await ask("Rename the file", f.name); if (name && name !== f.name) await sb.from("files").update({ name }).eq("id", f.id), listScenes(); };
 export const moveFile = async (f, pid) => { const { error } = await sb.from("files").update({ project_id: pid }).eq("id", f.id); error ? toast(error.message) : (listScenes(), toast(pid ? `Moved to ${projects.find((p) => p.id === pid)?.name}` : "Moved out of the project")); };
 export const deleteFile = async (f) => {
-  if (!confirm(`Delete “${f.name}” and its ${pagesOf(f).length} page(s)? This can't be undone.`)) return;
+  if (!(await sure(`Delete “${f.name}” and its ${pagesOf(f).length} page(s)? This can't be undone.`, { ok: "Delete", danger: true }))) return;
   const { error } = await sb.from("files").delete().eq("id", f.id);
   error ? toast(error.message) : listScenes();
 };
@@ -729,11 +733,11 @@ export const duplicateFile = async (f) => {
   listScenes(), loadThumbs();
 };
 export const openProject = (id) => { project = id; history.pushState(null, "", id ? "/app?p=" + id : "/app"); notify(); };
-export const newProject = async () => { const name = ask("Name the project", "Untitled project"); if (!name) return; const { data, error } = await sb.from("projects").insert({ name }).select("id").single(); error ? toast(error.message) : (await listScenes(), openProject(data.id)); };
-export const renameProject = async (p) => { const name = ask("Rename the project", p.name); if (name && name !== p.name) await sb.from("projects").update({ name }).eq("id", p.id), listScenes(); };
-export const deleteProject = async (p) => { if (confirm(`Delete the project “${p.name}”? Its files stay, outside any project.`)) await sb.from("projects").delete().eq("id", p.id), project === p.id && openProject(null), listScenes(); };
+export const newProject = async () => { const name = await ask("Name the project", "Untitled project"); if (!name) return; const { data, error } = await sb.from("projects").insert({ name }).select("id").single(); error ? toast(error.message) : (await listScenes(), openProject(data.id)); };
+export const renameProject = async (p) => { const name = await ask("Rename the project", p.name); if (name && name !== p.name) await sb.from("projects").update({ name }).eq("id", p.id), listScenes(); };
+export const deleteProject = async (p) => { if (await sure(`Delete the project “${p.name}”? Its files stay, outside any project.`, { ok: "Delete", danger: true })) await sb.from("projects").delete().eq("id", p.id), project === p.id && openProject(null), listScenes(); };
 export const renameScene = async (r) => {
-  const name = prompt("Rename the page", r.name)?.trim();
+  const name = (await askFor("Rename the page", r.name, { ok: "Save" }))?.trim();
   if (!name || name === r.name) return;
   const { error } = await sb.from("scenes").update({ name: name.slice(0, 80) }).eq("id", r.id);
   error ? toast(error.message) : listScenes();
@@ -745,7 +749,7 @@ export const duplicateScene = async (r) => {
 };
 export const deleteScene = async (r) => { // a page; the file goes with its last one
   const rest = scenes.filter((x) => x.file_id === r.file_id && x.id !== r.id);
-  if (!confirm(rest.length ? `Delete the page “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only page: delete the file? This can't be undone.`)) return;
+  if (!(await sure(rest.length ? `Delete the page “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only page: delete the file? This can't be undone.`, { ok: "Delete", danger: true }))) return;
   const { error } = await sb.from("scenes").delete().eq("id", r.id);
   if (error) return toast(error.message);
   if (sceneId === r.id) return (sceneId = null), rest.length ? openScene(rest[0].id) : goHome();
