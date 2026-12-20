@@ -73,7 +73,7 @@ const evenly = (d, n) => [...Array(n).keys()].map((i) => +((i * d.duration) / (d
 const CRIT = {
   design: {
     judge: "proportion, anatomy, shape, color and appeal",
-    act: "edit_path to reshape, edit_layer for size, position and color, add_layers or remove_layer for parts you made",
+    act: "edit_path to reshape, edit_layer for size, position and color, add_layers or remove_layers for parts you made",
     restart: "redraw it from simple shapes with a different idea (remove only layers you made; ask before touching the user's)",
     lenses: [
       "Describe and analyse. Say plainly what's there, then how it's built. Proportions: one style, kept (chibi head about 1/2 of the height, cartoon about 1/3, realistic about 1/7); eyes near the head's midline, ears between brow and nose line, elbows at the waist, wrists at the hips, hands about face size, feet a bit longer than hands. Anatomy: limbs taper and bend only at joints, the neck tucks behind the jaw, shoulders wider than the neck, nothing floats or leaves gaps, left and right match. Where does the eye land first, and does the silhouette read filled in black?",
@@ -258,10 +258,12 @@ const TOOLS = [
       if (a.ops?.length) await save(env, row, d);
       return text({ points });
     } },
-  { name: "remove_layer", description: "Delete a layer.", inputSchema: obj({ scene: SCENE, layer: { type: "string" } }, ["layer"]),
+  { name: "remove_layers", description: 'Delete layers in one step, like deleting a group: each one goes with everything attached to it (its children). layers: ids, or ["*"] to clear the whole canvas.', inputSchema: obj({ scene: SCENE, layers: { type: "array", items: { type: "string" }, minItems: 1 } }, ["layers"]),
+    annotations: { destructiveHint: true },
     run: async (a, { env, uid }) => {
-      const row = await load(env, uid, a.scene), L = findLayer(row.doc, a.layer);
-      return brief(row, await save(env, row, { ...row.doc, layers: row.doc.layers.filter((x) => x !== L) }), { removed: L.id });
+      const row = await load(env, uid, a.scene), gone = new Set(a.layers.includes("*") ? row.doc.layers.map((L) => L.id) : a.layers.map((id) => findLayer(row.doc, id).id));
+      for (let n = -1; n !== gone.size; ) { n = gone.size; for (const L of row.doc.layers) if (gone.has(L.parent)) gone.add(L.id); } // and whatever hangs off them
+      return brief(row, await save(env, row, { ...row.doc, layers: row.doc.layers.filter((L) => !gone.has(L.id)) }), { removed: [...gone] });
     } },
   { name: "move_layer", description: "Restack a layer: top, bottom, up or down.", inputSchema: obj({ scene: SCENE, layer: { type: "string" }, to: { type: "string", enum: ["top", "bottom", "up", "down"] } }, ["layer", "to"]),
     run: async (a, { env, uid }) => {
@@ -316,7 +318,7 @@ const TOOLS = [
 ];
 
 // Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layer", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
