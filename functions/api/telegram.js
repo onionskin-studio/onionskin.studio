@@ -16,6 +16,13 @@ async function tg(env, method, body) {
   return d.result;
 }
 const say = (env, chat_id, text, reply_markup) => tg(env, "sendMessage", { chat_id, text, reply_markup });
+// a bot we make wears our logo (Telegram only takes an upload, as JPG); failing that it keeps Telegram's default
+const photo = async (url, token) => {
+  const f = new FormData(), jpg = await fetch(`${url.origin}/-/telegram/bot.jpg`).then((r) => r.blob());
+  f.append("photo", JSON.stringify({ type: "static", photo: "attach://p" })), f.append("p", jpg, "bot.jpg");
+  const d = await fetch(`https://api.telegram.org/bot${token}/setMyProfilePhoto`, { method: "POST", body: f }).then((r) => r.json(), () => ({}));
+  if (!d.ok) console.error("telegram setMyProfilePhoto", d.error_code, d.description);
+};
 
 // POST https://anymcp.chat/api/telegram, signed with our push key (claims: sub, token, owner); token null disconnects
 async function anymcp(env, host, claims) {
@@ -34,6 +41,7 @@ async function anymcp(env, host, claims) {
 async function connect(env, url, uid, owner, b, name, again) {
   const token = await tg(env, again ? "replaceManagedBotToken" : "getManagedBotToken", { user_id: b });
   if (!token) return false;
+  if (!again) await photo(url, token);
   const [out, status] = await anymcp(env, url.host, { sub: uid, token, owner });
   const bot = String(out.bot || name || "").replace(/^@/, "");
   if (!out.connected) await say(env, owner, status === 404
