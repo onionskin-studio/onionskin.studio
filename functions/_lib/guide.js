@@ -1,0 +1,44 @@
+// The agent's manual, read on demand with the guide tool (like `man`), so the instructions every turn carries stay short.
+import { EXAMPLES, MOTIONS, STYLE } from "../../examples.js";
+import { SIMS } from "../../physics.js";
+import { EASE_LIST } from "../../core.js";
+
+export const GUIDE = {
+  layers: `The scene: w×h canvas (640×400 unless set_scene sizes it), duration (s), loop, background, and layers bottom to top.
+A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h, rotation (degrees), scale, opacity (0-1), fill/stroke (#rrggbb), strokeWidth, hidden.
+- sx/sy: squash and stretch along its own axes (1 = none); keep the volume (sx·sy ≈ 1).
+- px/py: the pivot, in its own coordinates: it turns and scales about (px, py), e.g. an arm's shoulder end, a body's feet.
+- parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it.
+- text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with edit_path rather than rewriting d); radius for rect corners.
+- fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
+add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
+
+  keys: `x, y, rotation, scale, sx, sy, opacity, fill and d can be animated: keys[prop] = [{t (seconds), value, ease}].
+- ease is the curve INTO that key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2).
+- Before the first key a track holds its value, after the last the last one. A loop should end where it starts.
+- Path keys morph when they share the same commands (same letters, same count of numbers).
+- set_keyframes replaces a whole track (keys: [] removes it); edit_layer with at sets one key; set_scene retime stretches every key to a new duration; start_over clears all motion.`,
+
+  rigging: `Start characters from an example (new_scene example) rather than a blank canvas: ${Object.entries(EXAMPLES).map(([k, x]) => `${k}: ${x.about}`).join("; ")}.
+Hand-build a rig with add_layers in one call: body, then the head (parent: body) with the face parts on it (parent: head); each limb a capsule whose pivot (px/py) sits at its joint, parented to the body. The body's pivot at its feet, so it squashes from the ground.
+Animate pose to pose, then offset the parts: the body leads; head, arms and hair follow 2-4 frames later, overshoot, settle. Move rigs with apply_motion presets (guide motions) and physics (guide physics) rather than guessed keys.`,
+
+  motions: `apply_motion keys a proven motion onto a rig. roles map each role to a layer id (or a list); roles left out are skipped. Values are offsets from where each layer is at \`at\`; size scales them (negative mirrors). Cycles repeat to the end of the scene; keys already in the span are replaced. Tune after with set_keyframes.
+${Object.entries(MOTIONS).map(([k, m]) => `- ${k}: ${m.about}`).join("\n")}`,
+
+  physics: `simulate: physics instead of guessed keys. It runs the simulation and bakes it into the layer's keyframes (replacing those tracks), so it can be tuned, critiqued and exported like anything else. Use it for anything that should feel physical.
+${Object.entries(SIMS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}
+Options: at (start, s), amount (0-3 strength, default 1; for hair and ears 0.6-1 keeps them on the head), vx/vy (px/s), bounce (0-0.95) and ground (floor y) for drop; stiffness (Hz, default 2.5 follow, 3.5 settle) and damping (0-1) for springs; amplitude (degrees) for sway; props for settle.
+Order: block the main motion first (keys or apply_motion), then follow on the parts that hang off it; settle last.`,
+
+  critique: `Critique is what Onionskin is for. Design comes before motion: after drawing (or when asked how it looks) run critique_design rounds, fixing between them, until every score is 8+; then animate. After animating, or when asked, run critique rounds.
+Each round returns the work as images and a different lens (describe and analyse, interpret, judge, then a studio crit): at least 3 rounds; act on each in full (every failing thing, each fix checked in the picture it returns, again or undo until it lands); start_over when it's beyond saving. Finally tell the user, briefly, the scores round by round and what you changed. They can undo any step in the editor.
+Principles to reach for: slow in and slow out, arcs, anticipation, follow-through and overshoot, squash and stretch (sx/sy, keeping the volume), timing that gives weight, holds so a pose reads, staging with one clear focus, secondary action.`,
+
+  style: `Work from reference, not memory. If the scene has a reference picture (set_reference, or one the user chose in the editor), you're working toward it; if the user describes a look, find a picture of it and set it. Otherwise use the house style:
+${STYLE}`,
+
+  ui: `Website and app motion (the user designing a UI before building it): set_scene ui: true with the screen's size (phone 390×844, tablet 834×1194, desktop 1440×900). Wireframe in flat greys at real proportions: one grid, spacing in multiples of 8 px, touch targets 44 px+, one accent at most.
+UI motion is fast: 150-250 ms for small things, 250-400 ms for panels and pages; entering eases out, leaving eases in and runs about a third faster; things come from where they belong; related items stagger 30-60 ms; no squash, bounce or characters on functional parts; settle (guide physics) gives a natural landing. The critiques judge ui scenes as UI.
+export_css gives the motion as CSS @keyframes, one class per layer (translate is an offset from where it starts): hand it to the user in a code block. share_link publishes a link anyone can watch.`,
+};

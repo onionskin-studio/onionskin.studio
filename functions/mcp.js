@@ -3,6 +3,7 @@
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
 import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
+import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
@@ -133,16 +134,17 @@ async function critRound(kind, a, { env, uid }) {
 // ---- the tools ----
 const SCENE = { type: "string", description: "Scene id; leave out for the scene the user has open (their most recent)" };
 const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
+// What each prop means is in guide("layers"); the schema only types them, so it stays small in every tool list.
 const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
-  name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number", description: "degrees" },
-  scale: { type: "number" }, sx: { type: "number", description: "squash/stretch along its own x (1 = none)" }, sy: { type: "number", description: "squash/stretch along its own y" },
-  px: { type: "number", description: "pivot x in its own coordinates: rotation and scale happen about (px, py), e.g. a limb's joint" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
-  text: { type: "string", description: "text layers" }, size: { type: "number", description: "text layers: font size px" }, hidden: { type: "boolean" },
-  d: { type: "string", description: "path layers: SVG path data in the layer's own coordinates, (0,0) = its x/y" }, radius: { type: "number", minimum: 0, description: "rect corner radius" },
-  fillType: { type: "string", enum: FILL_TYPES, description: "solid; linear or radial gradient from fill to fill2; none = outline only" }, fill2: COLOR,
-  angle: { type: "number", description: "linear gradient direction, degrees (90 = fill at top, fill2 at bottom)" },
-  gx: { type: "number", minimum: -0.5, maximum: 0.5, description: "radial gradient highlight offset across the box (-0.5..0.5)" }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
-  blur: { type: "number", minimum: 0, maximum: 50, description: "soft edge, px" }, parent: { type: "string", description: "layer id this one is attached to (\"\" for none): x/y/rotation/scale become relative to the parent's centre, and it moves with it" } } };
+  name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number" },
+  scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" },
+  px: { type: "number" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
+  text: { type: "string" }, size: { type: "number" }, hidden: { type: "boolean" },
+  d: { type: "string" }, radius: { type: "number", minimum: 0 },
+  fillType: { type: "string", enum: FILL_TYPES }, fill2: COLOR,
+  angle: { type: "number" },
+  gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
+  blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -161,6 +163,8 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 };
 
 const TOOLS = [
+  { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", enum: Object.keys(GUIDE) } }, ["topic"]), annotations: RO,
+    run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
   { name: "list_scenes", description: "The user's scenes, most recent (the open one) first.", inputSchema: obj({}), annotations: RO,
     run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
@@ -171,20 +175,20 @@ const TOOLS = [
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
       return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`)];
     } },
-  { name: "new_scene", description: `Start a new scene (it becomes the open one). example: start from one of the house examples, hand-tuned in the house style, rather than a blank canvas: ${Object.entries(EXAMPLES).map(([k, x]) => `${k} (${x.about})`).join("; ")}. demo: the plain bouncing-ball demo.`,
+  { name: "new_scene", description: 'Start a new scene (it becomes the open one). example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
     inputSchema: obj({ name: { type: "string" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
     run: async (a, { env, uid }) => {
       const d = a.example ? EXAMPLES[a.example].doc() : a.demo ? demo() : { ...demo(), layers: [] };
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d }) });
       return text({ created: row.id, name: row.name });
     } },
-  { name: "apply_motion", description: `Key a proven motion onto a rig instead of guessing timings: ${Object.entries(MOTIONS).map(([k, m]) => `${k}: ${m.about}`).join("; ")}. roles map each role to a layer id (or a list of ids); roles left out are skipped. Values are offsets from where each layer is at \`at\`; size scales them (negative mirrors). Cycles repeat to the end of the scene. Keys already in the span are replaced. Tune the result with set_keyframes.`,
+  { name: "apply_motion", description: 'Key a proven motion preset onto a rig instead of guessing timings. guide "motions" lists each with its roles. roles: role → layer id (or ids).',
     inputSchema: obj({ scene: SCENE, motion: { type: "string", enum: Object.keys(MOTIONS) }, roles: { type: "object", additionalProperties: { type: ["string", "array"], items: { type: "string" } } }, at: { type: "number", description: "start, seconds (default 0)" }, size: { type: "number", description: "default 1" } }, ["motion", "roles"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = applyMotion(structuredClone(row.doc), a.motion, a.roles, clamp(+a.at || 0, 0, row.doc.duration), Number.isFinite(a.size) ? a.size : 1);
       return brief(row, await save(env, row, d), { keyed: Object.keys(MOTIONS[a.motion].tracks).filter((r) => a.roles[r]) });
     } },
-  { name: "simulate", description: `Physics instead of guessed keys: simulate a move and bake it into the layer's keyframes (replacing those tracks). Use it for anything that should feel physical. kind: ${Object.entries(SIMS).map(([k, v]) => `${k}: ${v}`).join(" ")} Options: at (start, s), amount (0-3, strength), vx/vy/bounce/ground (drop), stiffness (Hz) and damping (0-1) for springs, amplitude (deg, sway), props (settle).`,
+  { name: "simulate", description: 'Physics instead of guessed keys: simulate drop, follow, settle or sway and bake it into the layer\'s keyframes. guide "physics" explains each and its options.',
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, kind: { type: "string", enum: Object.keys(SIMS) }, at: { type: "number" }, amount: { type: "number" }, vx: { type: "number" }, vy: { type: "number" }, bounce: { type: "number" }, ground: { type: "number" }, stiffness: { type: "number" }, damping: { type: "number" }, amplitude: { type: "number" }, props: { type: "array", items: { type: "string", enum: ["x", "y", "rotation", "scale"] } } }, ["layer", "kind"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer), changed = simulate(d, L.id, a.kind, a);
