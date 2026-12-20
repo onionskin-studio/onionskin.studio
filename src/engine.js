@@ -897,7 +897,9 @@ export async function publishLibrary() {
 export async function placeFromLibrary(lib, cid) {
   const L = libs.find((x) => x.id === lib), C = L?.library?.components?.[cid];
   if (!C) return;
-  snap(), (doc.components = { ...doc.components, [cid]: { ...structuredClone(C), lib, v: L.library.at } }), placeComponent(cid);
+  snap();
+  const take = (id) => { const c = L.library.components[id]; if (!c || (doc.components?.[id] && id !== cid)) return; doc.components = { ...doc.components, [id]: { ...structuredClone(c), lib, v: L.library.at } }; for (const P of c.layers) if (P.type === "instance") take(P.component); }; // with what it holds copies of
+  take(cid), placeComponent(cid);
 }
 export const libUpdates = () => Object.entries(doc.components ?? {}).filter(([cid, c]) => { const L = c.lib && libs.find((x) => x.id === c.lib); return L?.library?.components?.[cid] && L.library.at > (c.v ?? ""); });
 export async function updateFromLibraries() { // every frame of this file takes the newest published versions

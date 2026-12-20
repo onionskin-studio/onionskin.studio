@@ -253,7 +253,8 @@ const TOOLS = [
         if (L.type === "instance" && !d.components?.[L.component]) { // a component from one of the user's libraries: copy that version in
           const [lib] = await db(env, `files?user_id=eq.${uid}&library->components->>${encodeURIComponent(L.component)}=not.is.null&select=id,library`);
           if (!lib) throw new Error(`No component "${L.component}" in this file or your libraries (see get_scene and libraries)`);
-          d.components = { ...d.components, [L.component]: { ...lib.library.components[L.component], lib: lib.id, v: lib.library.at } };
+          const take = (cid) => { const c = lib.library.components[cid]; if (!c || d.components?.[cid]) return; d.components = { ...d.components, [cid]: { ...c, lib: lib.id, v: lib.library.at } }; for (const P of c.layers) if (P.type === "instance") take(P.component); }; // with what it holds copies of
+          take(L.component);
         }
       }
       const out = await save(env, row, d);
