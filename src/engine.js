@@ -1,6 +1,6 @@
 // Onionskin's editor engine: the document, undo, the canvas (draw, select, drag, pen, point editing), playback, export and the cloud.
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 export { FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, at, easeOf, layer };
@@ -446,6 +446,10 @@ export const exportGif = async () => {
   pause();
   const { c, list } = frames(20);
   download(new Blob([await gif(list, c.width, c.height, 50)], { type: "image/gif" }), "onionskin.gif");
+};
+export const exportSvg = () => { // the frame at the playhead, as vector
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${doc.w}" height="${doc.h}" viewBox="0 0 ${doc.w} ${doc.h}">${frameSvg(doc, T).replaceAll('font-family="Inter"', 'font-family="Inter, system-ui, sans-serif"')}</svg>`;
+  download(new Blob([svg], { type: "image/svg+xml" }), `onionskin-${T.toFixed(2)}s.svg`);
 };
 export const exportVideo = async () => {
   const type = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
