@@ -16,6 +16,12 @@ export const FAMILIES = {
   Syne: { stack: "Syne, system-ui, sans-serif", file: "syne" },
   Fraunces: { stack: "Fraunces, Georgia, serif", file: "fraunces" },
   Geist: { stack: "Geist, system-ui, sans-serif", file: "geist" },
+  "Inter Tight": { stack: '"Inter Tight", Inter, system-ui, sans-serif', file: "inter-tight" },
+  Manrope: { stack: "Manrope, system-ui, sans-serif", file: "manrope" },
+  "Plus Jakarta Sans": { stack: '"Plus Jakarta Sans", system-ui, sans-serif', file: "plus-jakarta-sans" },
+  "Schibsted Grotesk": { stack: '"Schibsted Grotesk", system-ui, sans-serif', file: "schibsted-grotesk" },
+  "Hanken Grotesk": { stack: '"Hanken Grotesk", system-ui, sans-serif', file: "hanken-grotesk" },
+  Onest: { stack: "Onest, system-ui, sans-serif", file: "onest" },
 };
 export const weightsOf = (family) => FAMILIES[family]?.weights ?? WEIGHTS;
 export const WEIGHTS = [400, 500, 600, 700], ALIGNS = ["left", "center", "right"];
