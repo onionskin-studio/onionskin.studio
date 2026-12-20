@@ -62,6 +62,9 @@ async function save(env, row, doc, extra = {}) { // keeps the doc before as an u
 }
 const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg,
   layers_bottom_to_top: d.layers.map((L) => ({ ...L, ...(L.src !== undefined && { src: "(image)" }) })) });
+// What an edit answers (with a picture of the result): the scene in brief, not the whole document again, which would fill the agent's context in a few dozen edits.
+const brief = (row, d, extra) => text({ ...extra, scene: row.id, duration: d.duration, loop: d.loop, layers_bottom_to_top: d.layers.map((L) => L.id) });
+const oneLayer = (d, id) => { const L = d.layers.find((x) => x.id === id); return L && { ...L, ...(L.src !== undefined && { src: "(image)" }) }; };
 const findLayer = (d, id) => d.layers.find((L) => L.id === id) ?? (() => { throw new Error(`No layer "${id}". Layers: ${d.layers.map((L) => `${L.id} (${L.name})`).join(", ") || "none"}`); })();
 const evenly = (d, n) => [...Array(n).keys()].map((i) => +((i * d.duration) / (d.loop ? n : n - 1)).toFixed(3));
 
@@ -134,7 +137,7 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 const TOOLS = [
   { name: "list_scenes", description: "The user's scenes, most recent (the open one) first.", inputSchema: obj({}), annotations: RO,
     run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
-  { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+  { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
     inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" } }), annotations: RO,
@@ -160,7 +163,7 @@ const TOOLS = [
         d.layers.push(L), parentOk(d, L);
       }
       const out = await save(env, row, d);
-      return text({ added: out.layers.slice(-a.layers.length).map((L) => L.id), scene: view(row, out) });
+      return brief(row, out, { added: out.layers.slice(-a.layers.length).map((L) => L.id) });
     } },
   { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" } }, ["layer", "props"]),
@@ -177,7 +180,8 @@ const TOOLS = [
           ks.sort((x, y) => x.t - y.t);
         } else L[p] = v;
       }
-      return text({ scene: view(row, await save(env, row, d)) });
+      const out = await save(env, row, d);
+      return brief(row, out, { layer: oneLayer(out, L.id) });
     } },
   { name: "set_keyframes", description: "Replace one property's whole keyframe track (send every key it needs). keys: [] removes the track, leaving the property still at its first key's value.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, prop: { type: "string", enum: PROPS }, keys: KEYS }, ["layer", "prop", "keys"]),
@@ -186,7 +190,8 @@ const TOOLS = [
       for (const k of a.keys) { check(a.prop, k.value); if (!Number.isFinite(k.t)) throw new Error("Every key needs a time t"); if (k.ease && !easeOf(k.ease)) throw new Error(`Unknown ease ${k.ease}`); }
       if (!a.keys.length) { if (L.keys[a.prop]?.length) L[a.prop] = L.keys[a.prop][0].value; delete L.keys[a.prop]; }
       else L.keys[a.prop] = a.keys.map((k) => ({ t: clamp(k.t, 0, d.duration), value: k.value, ease: k.ease ?? "ease" })).sort((x, y) => x.t - y.t);
-      return text({ scene: view(row, await save(env, row, d)) });
+      const out = await save(env, row, d);
+      return brief(row, out, { layer: oneLayer(out, L.id) });
     } },
   { name: "edit_path", description: "Reshape a path point by point, like Illustrator's direct selection, instead of rewriting d. Without ops it lists the points (index, x/y and the in/out curve handles, in the layer's coordinates). ops run in order: move (the point to x/y, its handles come along; in/out set a handle's position, turning a straight side into a curve), add (a new point on the segment arriving at `point`, at t 0-1, shape unchanged), delete (the curves either side join). If d is animated, pass at: moves change the shape key there (made if needed); add and delete change every key so the morph still lines up.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, at: { type: "number" }, ops: { type: "array", maxItems: 100, items: obj({ op: { type: "string", enum: ["move", "add", "delete"] }, point: { type: "integer", minimum: 0 }, x: { type: "number" }, y: { type: "number" },
@@ -223,18 +228,19 @@ const TOOLS = [
       (L.d = v[0]), ks.forEach((k, i) => (k.value = v[i + 1]));
       const r = (n) => Math.round(n * 100) / 100, c = all[ki];
       const points = anchors(c).map((P, n) => ({ point: n, x: r(P.x), y: r(P.y), ...(P.in && { in: [r(c[P.in[0]][P.in[1]]), r(c[P.in[0]][P.in[1] + 1])] }), ...(P.out && { out: [r(c[P.out[0]][P.out[1]]), r(c[P.out[0]][P.out[1] + 1])] }) }));
-      return text({ points, ...(a.ops?.length && { scene: view(row, await save(env, row, d)) }) });
+      if (a.ops?.length) await save(env, row, d);
+      return text({ points });
     } },
   { name: "remove_layer", description: "Delete a layer.", inputSchema: obj({ scene: SCENE, layer: { type: "string" } }, ["layer"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), L = findLayer(row.doc, a.layer);
-      return text({ removed: L.id, scene: view(row, await save(env, row, { ...row.doc, layers: row.doc.layers.filter((x) => x !== L) })) });
+      return brief(row, await save(env, row, { ...row.doc, layers: row.doc.layers.filter((x) => x !== L) }), { removed: L.id });
     } },
   { name: "move_layer", description: "Restack a layer: top, bottom, up or down.", inputSchema: obj({ scene: SCENE, layer: { type: "string" }, to: { type: "string", enum: ["top", "bottom", "up", "down"] } }, ["layer", "to"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), ls = [...row.doc.layers], L = findLayer(row.doc, a.layer), i = ls.indexOf(L);
       ls.splice(i, 1), ls.splice({ top: ls.length, bottom: 0, up: Math.min(ls.length, i + 1), down: Math.max(0, i - 1) }[a.to], 0, L);
-      return text({ scene: view(row, await save(env, row, { ...row.doc, layers: ls })) });
+      return brief(row, await save(env, row, { ...row.doc, layers: ls }));
     } },
   { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background. retime: true stretches every keyframe to the new duration.",
     inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, retime: { type: "boolean" } }),
@@ -248,7 +254,7 @@ const TOOLS = [
         d.duration = nd;
       }
       if (a.name) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ name: String(a.name).slice(0, 80) }) });
-      return text({ scene: view({ ...row, name: a.name || row.name }, JSON.stringify(clean(d)) === JSON.stringify(row.doc) ? d : await save(env, row, d)) });
+      return brief(row, JSON.stringify(clean(d)) === JSON.stringify(row.doc) ? d : await save(env, row, d), { name: a.name || row.name, background: d.bg });
     } },
   { name: "critique_design", description: "Before any motion: a design critique round on the drawing. Returns this round's lens and a large still of the scene (at t=0, or `at`) to judge it on. Do at least 3 rounds, editing the drawing between them; refused if nothing changed since your last round.",
     inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" } }), annotations: RO,
@@ -261,13 +267,13 @@ const TOOLS = [
       const row = await load(env, uid, a.scene), prev = row.history.at(-1);
       if (!prev) throw new Error("Nothing to undo");
       await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ doc: clean(prev), history: row.history.slice(0, -1), updated_at: new Date().toISOString() }) });
-      return text({ undone: true, scene: view(row, clean(prev)) });
+      return brief(row, clean(prev), { undone: true });
     } },
   { name: "start_over", description: "Remove every keyframe track, leaving each layer still where it is at t=0, to rebuild the motion from scratch.", inputSchema: obj({ scene: SCENE }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const L of d.layers) for (const p in L.keys) (L[p] = L.keys[p][0].value), delete L.keys[p];
-      return text({ scene: view(row, await save(env, row, d)) });
+      return brief(row, await save(env, row, d));
     } },
   { name: "share_link", description: "A link that opens a copy of the scene in anyone's editor.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid, origin }) => {
