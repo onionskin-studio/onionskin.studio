@@ -81,8 +81,12 @@ const T3 = (x, y, z) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z], S3 = (u, v) => [u,
 const R3 = (ax, d) => { const c = Math.cos(rad(d)), s = Math.sin(rad(d)); return ax === "z" ? [c, s, 0, -s, c, 0, 0, 0, 1, 0, 0, 0] : ax === "x" ? [1, 0, 0, 0, c, s, 0, -s, c, 0, 0, 0] : [c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0]; };
 const chain = (...ms) => ms.reduce(mul3);
 function world(doc, L, t, depth = 0) {
-  const s = at(L, "scale", t), px = L.px ?? 0, py = L.py ?? 0;
-  const own = chain(T3(at(L, "x", t) + px, at(L, "y", t) + py, at(L, "z", t) ?? 0), R3("z", at(L, "rotation", t)), S3(s * (at(L, "sx", t) ?? 1), s * (at(L, "sy", t) ?? 1)), R3("x", at(L, "rx", t) ?? 0), R3("y", at(L, "ry", t) ?? 0), T3(-px, -py, 0));
+  // T(x + px, y + py, z) · Rz(rotation) · S(sx, sy) · Rx(rx) · Ry(ry) · T(-px, -py), multiplied out (it runs for every layer, every frame)
+  const s = at(L, "scale", t), u = s * (at(L, "sx", t) ?? 1), v = s * (at(L, "sy", t) ?? 1), px = L.px ?? 0, py = L.py ?? 0, own = [];
+  const a = rad(at(L, "rotation", t)), cz = Math.cos(a), sz = Math.sin(a), b = rad(at(L, "rx", t) ?? 0), cx = Math.cos(b), sx = Math.sin(b), c = rad(at(L, "ry", t) ?? 0), cy = Math.cos(c), sy = Math.sin(c);
+  const k = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy]; // Rx · Ry, by columns
+  for (let j = 0; j < 9; j += 3) { const A = k[j] * u, B = k[j + 1] * v; own.push(cz * A - sz * B, sz * A + cz * B, k[j + 2]); }
+  own.push(at(L, "x", t) + px - own[0] * px - own[3] * py, at(L, "y", t) + py - own[1] * px - own[4] * py, (at(L, "z", t) ?? 0) - own[2] * px - own[5] * py);
   const P = L.parent && depth < 20 && doc.layers.find((p) => p.id === L.parent);
   return P ? mul3(world(doc, P, t, depth + 1), own) : own;
 }
@@ -99,18 +103,24 @@ export function matrix(doc, L, t) {
 }
 // True perspective (keystone) for a turned shape: its outline, moved in its own coordinates so that drawn with matrix() each point lands where perspective puts it.
 // Rects, ellipses and paths get it; text and images keep the flat approximation. Without depth turning it (no tilt), matrix() is already exact: the outline is null.
+const SHAPES = new Map();
 export function outline(doc, L, t) {
   const w = view(doc, L, t);
   if (!["rect", "ellipse", "path"].includes(L.type) || Math.abs(w[2]) + Math.abs(w[5]) < 1e-6) return null;
-  const D = perspective(doc), cx = doc.w / 2, cy = doc.h / 2, inv = invert(matrix(doc, L, t)), f = (u, v) => {
+  const D = perspective(doc), cx = doc.w / 2, cy = doc.h / 2, m = matrix(doc, L, t), inv = invert(m), f = (u, v) => {
     const X = w[0] * u + w[3] * v + w[9], Y = w[1] * u + w[4] * v + w[10], s = D / Math.max(D - (w[2] * u + w[5] * v + w[11]), 1);
     return apply(inv, cx + (X - cx) * s, cy + (Y - cy) * s);
   };
-  return fromCmds(toCmds(L.type === "path" ? at(L, "d", t) : shapeD(L)).map((c) => { const o = [c[0]]; for (let k = 1; k < c.length; k += 2) o.push(...f(c[k], c[k + 1])); return o; }));
+  const [x0, y0, x1, y1] = box(L, t), px = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); // skip it where nobody could see it (an eye on a turned head): it costs
+  if ([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].every(([u, v]) => { const [a, b] = f(u, v); return Math.hypot(a - u, b - v) * px < 0.75; })) return null;
+  const d = L.type === "path" ? at(L, "d", t) : `${L.type} ${L.w} ${L.h} ${L.radius}`;
+  if (!SHAPES.has(d)) SHAPES.size > 500 && SHAPES.clear(), SHAPES.set(d, toCmds(L.type === "path" ? d : shapeD(L))); // parsed once, not every frame
+  return fromCmds(SHAPES.get(d).map((c) => { const o = [c[0]]; for (let k = 1; k < c.length; k += 2) o.push(...f(c[k], c[k + 1])); return o; }));
 }
 // What to draw, back to front: by the depth of each layer's top ancestor (so a character keeps its own stacking), then the list order; nothing behind the camera.
 export function order(doc, t) {
-  const D = perspective(doc), z = (L) => view(doc, L, t)[11], top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
+  if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden); // flat: the list order
+  const D = perspective(doc), zs = new Map(), z = (L) => zs.get(L) ?? zs.set(L, view(doc, L, t)[11]).get(L), top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
   return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && L.type !== "camera" && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
 }
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
