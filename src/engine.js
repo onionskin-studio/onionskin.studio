@@ -739,7 +739,7 @@ async function fromLink() {
 
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
-let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = false, viewer = false;
+let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = null, viewer = false; // agentOn: null until the bar reports (so the "turn it on" card doesn't flash before it does)
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 let mainsJSON = "";
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
@@ -995,6 +995,8 @@ function loadBar() {
   const s = Object.assign(document.createElement("script"), { src: "https://anymcp.chat/bar.js?v=2", defer: true });
   Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique", logo: "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%228%22 fill=%22%237b4bd622%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%225%22 fill=%22%237b4bd6%22/%3E%3C/svg%3E" });
   document.body.append(s);
+  // if the bar never reports (blocked or down), offer to turn it on anyway
+  setTimeout(() => agentOn === null && ((agentOn = false), notify()), 5000);
 }
 async function turnOn() { // a fresh token for the agent's calls to /mcp (making one revokes the old)
   const { data, error } = await sb.rpc("token_create", { name: "anymcp" });

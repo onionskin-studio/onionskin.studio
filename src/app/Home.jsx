@@ -37,7 +37,7 @@ export function Home({ s }) {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        {!s.agentOn && s.user && <div className="mb-6 overflow-hidden rounded-xl border bg-card sm:[&_button]:w-auto [&>section]:border-0">
+        {s.agentOn === false && s.user && <div className="mb-6 overflow-hidden rounded-xl border bg-card sm:[&_button]:w-auto [&>section]:border-0">
           <AgentPanel s={s} />
         </div>}
         {!P && s.projects.length > 0 && <ul aria-label="Projects" className="mb-8 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
