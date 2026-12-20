@@ -1,5 +1,5 @@
 // Onionskin's document model, shared by the editor (app.js) and the agent's MCP tools (functions/mcp.js).
-export const FPS = 24, PROPS = ["x", "y", "rotation", "scale", "opacity", "fill", "d"]; // the animatable ones (d: a path's shape, so it can morph)
+export const FPS = 24, PROPS = ["x", "y", "rotation", "scale", "sx", "sy", "opacity", "fill", "d"]; // the animatable ones (sx/sy: squash and stretch; d: a path's shape, so it can morph)
 export const FILL_TYPES = ["solid", "linear", "radial", "none"]; // linear/radial: a gradient from fill to fill2
 export const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE\s,.+-]{1,8000}$/; // SVG path data, nothing else
 const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
@@ -37,7 +37,7 @@ export const EASE_LIST = ["linear", "ease", "ease-in", "ease-out", "ease-in-out"
 // ---- the document ----
 export const uid = () => Math.random().toString(36).slice(2, 8);
 export const BLOB = "M -60 -40 C -20 -80 60 -60 60 0 C 60 50 0 70 -40 50 C -80 30 -90 -10 -60 -40 Z";
-export const layer = (type, extra = {}) => ({ id: uid(), name: type, type, x: 320, y: 200, w: 120, h: 120, rotation: 0, scale: 1, opacity: 1, fill: "#7b4bd6", stroke: "#1a1a1a", strokeWidth: 0,
+export const layer = (type, extra = {}) => ({ id: uid(), name: type, type, x: 320, y: 200, w: 120, h: 120, rotation: 0, scale: 1, sx: 1, sy: 1, px: 0, py: 0, opacity: 1, fill: "#7b4bd6", stroke: "#1a1a1a", strokeWidth: 0,
   fillType: "solid", fill2: "#1a1a1a", angle: 90, gx: -0.15, gy: -0.2, blur: 0, radius: 0, parent: "", ...(type === "path" && { d: BLOB }), keys: {}, ...extra });
 export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: true, layers: [
   layer("rect", { id: "ground", name: "Ground", y: 362, w: 520, h: 8, fill: "#1a1a1a" }),
@@ -54,7 +54,7 @@ export function clean(d) {
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
       for (const p in keys) if (!keys[p].length) delete keys[p];
       return { ...layer(L.type), id: String(L.id ?? uid()).slice(0, 40), name: String(L.name ?? L.type).slice(0, 60), x: num(L.x, 320), y: num(L.y, 200), w: num(L.w, 120), h: num(L.h, 120),
-        rotation: num(L.rotation, 0), scale: num(L.scale, 1), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
+        rotation: num(L.rotation, 0), scale: num(L.scale, 1), sx: num(L.sx, 1), sy: num(L.sy, 1), px: num(L.px, 0), py: num(L.py, 0), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
@@ -73,9 +73,11 @@ export function clean(d) {
 export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
 
 // Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head). [a b c d e f] like SVG matrix().
+// It turns and scales about its pivot (px, py in its own coordinates, like CSS transform-origin: a shoulder, a hip), and sx/sy squash and stretch along its own axes.
 const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
 export function matrix(doc, L, t, depth = 0) {
-  const a = (at(L, "rotation", t) * Math.PI) / 180, s = at(L, "scale", t), own = [Math.cos(a) * s, Math.sin(a) * s, -Math.sin(a) * s, Math.cos(a) * s, at(L, "x", t), at(L, "y", t)];
+  const a = (at(L, "rotation", t) * Math.PI) / 180, s = at(L, "scale", t), u = s * (at(L, "sx", t) ?? 1), v = s * (at(L, "sy", t) ?? 1), px = L.px ?? 0, py = L.py ?? 0;
+  const m = [Math.cos(a) * u, Math.sin(a) * u, -Math.sin(a) * v, Math.cos(a) * v], own = [...m, at(L, "x", t) + px - m[0] * px - m[2] * py, at(L, "y", t) + py - m[1] * px - m[3] * py];
   const P = L.parent && depth < 20 && doc.layers.find((p) => p.id === L.parent);
   return P ? mul(matrix(doc, P, t, depth + 1), own) : own;
 }

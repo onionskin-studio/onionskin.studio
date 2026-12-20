@@ -82,9 +82,9 @@ const CRIT = {
     act: "set_keyframes for timing and easing, edit_layer for layout",
     restart: "start_over and rebuild the motion with a clearer idea",
     lenses: [
-      "Describe and analyse. Say beat by beat what happens, then how it's built: timing and spacing between the frames, arcs rather than straight lines, holds long enough for a pose to read, where the eye goes and when.",
+      "Describe and analyse. Say beat by beat what happens, then how it's built: timing and spacing between the frames, arcs rather than straight lines, limbs swinging from their joints (pivots) rather than spinning about their middles, holds long enough for a pose to read, where the eye goes and when.",
       "Interpret. What does the motion say about weight, mood and intent? Does easing give it weight (slow in and out, anticipation before, follow-through and overshoot after, squash and stretch on impact), or is it linear and mechanical? Does the secondary action (hair, cloth, a tail) lag and settle?",
-      "Judge. Does each move have a purpose, and does the idea read at a glance? Choreography: one main move with the rest still or in support, things happening in turn, not all at once. Does a loop meet its start without a pop? Does everything stay on the canvas?",
+      "Judge. Does each move have a purpose, and does the idea read at a glance? Choreography: one main move with the rest still or in support, things happening in turn, not all at once: overlapping action, the parts starting and stopping a few frames apart, not every key on the same frame. Does a loop meet its start without a pop? Does everything stay on the canvas?",
       "Studio crit: what's working (keep it), what isn't, and one bold what-if you haven't tried: a bigger anticipation, a different ease, a held pose, or a smaller move.",
     ] },
 };
@@ -106,7 +106,8 @@ const SCENE = { type: "string", description: "Scene id; leave out for the scene 
 const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
 const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number", description: "degrees" },
-  scale: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
+  scale: { type: "number" }, sx: { type: "number", description: "squash/stretch along its own x (1 = none)" }, sy: { type: "number", description: "squash/stretch along its own y" },
+  px: { type: "number", description: "pivot x in its own coordinates: rotation and scale happen about (px, py), e.g. a limb's joint" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
   text: { type: "string", description: "text layers" }, size: { type: "number", description: "text layers: font size px" }, hidden: { type: "boolean" },
   d: { type: "string", description: "path layers: SVG path data in the layer's own coordinates, (0,0) = its x/y" }, radius: { type: "number", minimum: 0, description: "rect corner radius" },
   fillType: { type: "string", enum: FILL_TYPES, description: "solid; linear or radial gradient from fill to fill2; none = outline only" }, fill2: COLOR,

@@ -171,7 +171,7 @@ const onDown = (e) => {
   if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
   if (!drag) { const L = hit(px, py); select(L?.id ?? null); if (L) drag = { k: "move", L }; }
   if (!drag) return;
-  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = [m[4], m[5]], P = doc.layers.find((p) => p.id === L.parent);
+  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0), P = doc.layers.find((p) => p.id === L.parent);
   Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: P ? invert(matrix(doc, P, T)) : [1, 0, 0, 1, 0, 0], S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
   cv.setPointerCapture(e.pointerId);
 };
@@ -319,12 +319,12 @@ export function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1);
 export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path"].includes(L.type), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
   nonimage: (L) => L.type !== "image", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "text", "text"], ["size", "Font size", "number", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
-  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["rotation", "Rotation °", "number"], ["scale", "Scale", "number"], ["opacity", "Opacity", "number"],
+  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["rotation", "Rotation °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number"], ["sy", "Stretch Y", "number"], ["px", "Pivot X", "number"], ["py", "Pivot Y", "number"], ["opacity", "Opacity", "number"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
   ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
-  const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), w[4], w[5]);
+  const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
   const ang = (m) => (Math.atan2(m[1], m[0]) * 180) / Math.PI, sc = (m) => Math.hypot(m[0], m[1]);
   (L.parent = pid), put(L, "x", Math.round(x)), put(L, "y", Math.round(y)), put(L, "rotation", Math.round(ang(w) - ang(pm))), put(L, "scale", +(sc(w) / sc(pm)).toFixed(3));
 }

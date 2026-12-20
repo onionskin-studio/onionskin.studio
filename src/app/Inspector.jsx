@@ -5,9 +5,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import * as E from "@/engine";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 
-const GROUPS = [["Layer", ["name", "parent", "text", "size", "d"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
-const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale"]); // short numbers sit two to a row
-const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×" };
+const GROUPS = [["Layer", ["name", "parent", "text", "size", "d"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
+const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy"]); // short numbers sit two to a row
+const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
 const FILLS = { solid: "Solid", linear: "Linear gradient", radial: "Radial gradient", none: "None (outline only)" };
 const NONE = "__none";
 
@@ -36,12 +36,12 @@ function Field({ s, L, f }) {
     );
   else if (type === "color") control = <ColorInput value={v} onValue={set} label={label} />;
   else control = <LiveInput value={v} number={type === "number"} onValue={(x) => set(p === "opacity" ? Math.min(1, Math.max(0, x)) : x)} aria-label={label}
-      step={p === "opacity" || p === "scale" ? 0.05 : 1} min={p === "opacity" ? 0 : undefined} max={p === "opacity" ? 1 : undefined}
+      step={["opacity", "scale", "sx", "sy"].includes(p) ? 0.05 : 1} min={p === "opacity" ? 0 : undefined} max={p === "opacity" ? 1 : undefined}
       valid={p === "d" ? (x) => E.PATH.test(x) : undefined} className={p === "d" ? "font-mono text-xs" : undefined} />;
   if (PAIRS.has(p))
     return (
       <div className="flex min-w-0 items-center gap-1">
-        <span aria-hidden className="w-3.5 shrink-0 text-center text-xs text-muted-foreground">{SHORT[p]}</span>
+        <span aria-hidden title={label} className="w-3.5 shrink-0 text-center text-xs text-muted-foreground">{SHORT[p]}</span>
         <div className="min-w-0 flex-1">{control}</div>{key || <span className="w-6 shrink-0" />}
       </div>
     );
