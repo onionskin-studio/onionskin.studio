@@ -12,7 +12,8 @@ const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], [
 const run = (label, fn) => toast.promise(fn(), { loading: label, success: "Downloaded", error: (e) => e.message || "Something went wrong" });
 
 export function Toolbar({ s }) {
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(false), [noPic, setNoPic] = useState(false);
+  const pic = s.user?.user_metadata?.avatar_url || s.user?.user_metadata?.picture; // a Google sign-in's profile photo
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
@@ -78,7 +79,7 @@ export function Toolbar({ s }) {
               </DropdownMenuContent>
             </DropdownMenu>
             {s.user && <>
-              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{s.user.email?.[0] ?? "?"}</Button></Tip>
+              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={() => setSettings(true)}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
               <Settings s={s} open={settings} onOpenChange={setSettings} />
             </>}
           </div>
