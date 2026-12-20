@@ -47,8 +47,8 @@ export function Toolbar({ s }) {
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (E.addImage(e.target.files[0]), (e.target.value = ""))} />
           </div>
           <Separator orientation="vertical" className="mx-2 !h-5 max-md:hidden" />
-          <Tip label="Undo" keys={`${mod}Z`}><Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={!s.canUndo} onClick={E.undo}><Undo2 /></Button></Tip>
-          <Tip label="Redo" keys={`${mod}⇧Z`}><Button variant="ghost" size="icon-sm" aria-label="Redo" disabled={!s.canRedo} onClick={E.redo}><Redo2 /></Button></Tip>
+          <Tip label="Undo" keys={`${mod}Z`}><Button variant="ghost" size="icon-sm" aria-label="Undo" className="max-md:hidden" disabled={!s.canUndo} onClick={E.undo}><Undo2 /></Button></Tip>
+          <Tip label="Redo" keys={`${mod}⇧Z`}><Button variant="ghost" size="icon-sm" aria-label="Redo" className="max-md:hidden" disabled={!s.canRedo} onClick={E.redo}><Redo2 /></Button></Tip>
           <div className="ml-auto flex items-center gap-1.5">
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Reference image" className="max-md:hidden"><Frame /> <span className="max-sm:sr-only">Reference</span></Button></DropdownMenuTrigger>
