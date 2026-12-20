@@ -4,6 +4,7 @@
 import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
+import { SIMS, simulate } from "../physics.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
@@ -82,7 +83,7 @@ const CRIT = {
     ] },
   motion: {
     judge: "timing, easing, staging and clarity",
-    act: "set_keyframes for timing and easing, edit_layer for layout",
+    act: "simulate for anything physical (follow on hair, ears, tails and straps; drop for falls and bounces; settle for stops), set_keyframes for timing and easing, edit_layer for layout",
     restart: "start_over and rebuild the motion with a clearer idea",
     lenses: [
       "Describe and analyse. Say beat by beat what happens, then how it's built: timing and spacing between the frames, arcs rather than straight lines, limbs swinging from their joints (pivots) rather than spinning about their middles, holds long enough for a pose to read, where the eye goes and when.",
@@ -182,6 +183,13 @@ const TOOLS = [
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = applyMotion(structuredClone(row.doc), a.motion, a.roles, clamp(+a.at || 0, 0, row.doc.duration), Number.isFinite(a.size) ? a.size : 1);
       return brief(row, await save(env, row, d), { keyed: Object.keys(MOTIONS[a.motion].tracks).filter((r) => a.roles[r]) });
+    } },
+  { name: "simulate", description: `Physics instead of guessed keys: simulate a move and bake it into the layer's keyframes (replacing those tracks). Use it for anything that should feel physical. kind: ${Object.entries(SIMS).map(([k, v]) => `${k}: ${v}`).join(" ")} Options: at (start, s), amount (0-3, strength), vx/vy/bounce/ground (drop), stiffness (Hz) and damping (0-1) for springs, amplitude (deg, sway), props (settle).`,
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, kind: { type: "string", enum: Object.keys(SIMS) }, at: { type: "number" }, amount: { type: "number" }, vx: { type: "number" }, vy: { type: "number" }, bounce: { type: "number" }, ground: { type: "number" }, stiffness: { type: "number" }, damping: { type: "number" }, amplitude: { type: "number" }, props: { type: "array", items: { type: "string", enum: ["x", "y", "rotation", "scale"] } } }, ["layer", "kind"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer), changed = simulate(d, L.id, a.kind, a);
+      const out = await save(env, row, d);
+      return brief(row, out, { simulated: a.kind, layer: L.id, tracks: Object.fromEntries(changed.map((p) => [p, out.layers.find((x) => x.id === L.id).keys[p]?.length ?? 0])) });
     } },
   { name: "set_reference", description: "Give the scene a reference picture to work toward: the user sees it faintly behind the canvas, and both critiques put it next to the work. url: an https png, jpeg, webp or gif up to 1MB (a picture of the look the user describes); clear: true removes it.",
     inputSchema: obj({ scene: SCENE, url: { type: "string" }, clear: { type: "boolean" } }),
@@ -344,7 +352,7 @@ const TOOLS = [
 ];
 
 // Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["simulate", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.

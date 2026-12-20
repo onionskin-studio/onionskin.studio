@@ -1,10 +1,11 @@
 // Onionskin's editor engine: the document, undo, the canvas (draw, select, drag, pen, point editing), playback, export and the cloud.
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
+import { SIMS, simulate } from "../physics.js";
 import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
-export { SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
+export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
 let version = 0, onion = true;
 const subs = new Set();
@@ -353,6 +354,11 @@ export function setProp(L, p, v, type) { // an inspector field: a select applies
 }
 export { toggleKey, keyAt };
 export const setDuration = (v) => { if (!Number.isFinite(v)) return; snap(), (doc.duration = clamp(v, 0.2, 20)), (T = clamp(T, 0, doc.duration)), changed(); };
+export const simulateCur = (kind) => { // physics, baked into the selected layer's keyframes (Undo takes it back)
+  const L = cur(), d = structuredClone(doc);
+  try { simulate(d, L.id, kind); } catch (e) { return toast(e.message); }
+  snap(), (doc = d), changed(), toast(`${kind[0].toUpperCase() + kind.slice(1)} baked into keyframes`);
+};
 export const setSize = ([, w, h, ui]) => (snap(), Object.assign(doc, { w, h }), ui ? (doc.ui = true) : delete doc.ui, changed());
 export const setLoop = (on) => (snap(), (doc.loop = on), changed());
 export const setOnion = (on) => ((onion = on), paint(), notify());

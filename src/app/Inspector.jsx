@@ -1,3 +1,5 @@
+import { Atom } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { MousePointer2, Spline } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -56,7 +58,20 @@ export function Inspector({ s }) {
   const L = s.cur;
   return (
     <section aria-labelledby="insp-h" className="flex min-h-0 flex-1 flex-col">
-      <h2 id="insp-h" className="flex h-10 shrink-0 items-center px-3 text-xs font-medium text-muted-foreground">{L ? L.name : "Inspector"}</h2>
+      <h2 id="insp-h" className="flex h-10 shrink-0 items-center px-3 text-xs font-medium text-muted-foreground"><span className="flex-1 truncate">{L ? L.name : "Inspector"}</span>
+        {L && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="-mr-2 h-7 text-xs"><Atom /> Physics</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-72">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Simulate, then bake into keyframes (Undo takes it back)</DropdownMenuLabel>
+            {Object.entries(E.SIMS).map(([k, about]) => (
+              <DropdownMenuItem key={k} disabled={k === "follow" ? !L.parent : k === "drop" ? !!L.parent : false} onSelect={() => E.simulateCur(k)} className="flex-col items-start gap-0.5">
+                <span className="font-medium">{{ drop: "Drop and bounce", follow: "Follow-through (spring)", settle: "Settle (spring)", sway: "Sway (pendulum)" }[k]}</span>
+                <span className="text-xs text-muted-foreground">{about.split(/[.:]/)[0].replace(/^\w/, (c) => c.toUpperCase())}.</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>}
+      </h2>
       <ScrollArea className="min-h-0 flex-1">
         {!L ? (
           <div className="flex flex-col items-center gap-2 px-6 py-10 text-center text-sm text-muted-foreground">
