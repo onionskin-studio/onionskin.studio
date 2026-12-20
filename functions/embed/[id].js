@@ -1,4 +1,4 @@
-// /embed/<share slug>.svg: a published scene as a looping animated SVG, always its latest version (for <img> on a site, e.g. our landing demo).
+// /embed/<share slug>: a published scene as a looping animated SVG, always its latest version (for <img> on any site, e.g. our landing demo). No .svg in the URL: the zone caches *.svg in browsers for 4 h.
 // ?still=<s> gives one frame instead (the reduced-motion fallback). Renders are cached at the edge per version of the scene; browsers revalidate each load (ETag = the version), so an edit shows up on the next visit.
 import { clean, animatedSvg, staticSvg, expand, SUPABASE_URL, SUPABASE_KEY } from "../../core.js";
 import { loadFonts } from "../../fonts.js";
