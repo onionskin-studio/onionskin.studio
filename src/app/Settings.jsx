@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, Copy, LogOut, Plus, Sparkles } from "lucide-react";
+import { Copy, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import * as E from "@/engine";
@@ -22,7 +22,6 @@ export function Settings({ s }) {
   return (
     <main className="min-h-0 overflow-y-auto px-4 pb-36 pt-6 sm:px-8">
       <div className="mx-auto max-w-xl">
-        <a href="/app" onClick={(e) => (e.preventDefault(), E.goHome())} className="-ml-1 mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ChevronLeft className="size-4" aria-hidden /> Your scenes</a>
         <h2 className="text-xl font-semibold tracking-tight">Settings</h2>
         <p className="mb-6 text-sm text-muted-foreground">Signed in as {s.user?.email ?? "…"}</p>
         <div className="rounded-xl border bg-card px-5 [&>section:first-child]:border-t-0">
@@ -74,10 +73,6 @@ export function Settings({ s }) {
                 </li>
               ))}
             </ul> : <p className="text-xs text-muted-foreground">None. Share → Publish in the studio makes a link anyone can watch; unpublish it here or there.</p>}
-          </section>
-
-          <section className="border-t py-4">
-            <Button variant="ghost" size="sm" className="-ml-2" onClick={E.signOut}><LogOut /> Sign out</Button>
           </section>
         </div>
       </div>

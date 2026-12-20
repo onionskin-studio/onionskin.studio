@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, LogOut, Settings, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -14,9 +14,19 @@ export function Toolbar({ s }) {
   const [noPic, setNoPic] = useState(false);
   const pic = s.user?.user_metadata?.avatar_url || s.user?.user_metadata?.picture; // a Google sign-in's profile photo
   const file = useRef(null), refFile = useRef(null), mod = /Mac|iP/.test(navigator.platform) ? "⌘" : "Ctrl+";
-  const me = s.user && <>
-              <Tip label="Settings"><Button variant="ghost" size="icon-sm" aria-label="Settings and account" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20" onClick={E.openSettings}>{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></Tip>
-  </>;
+  const me = s.user && ( // the account menu: where to go, then sign out
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Account menu" className="ml-1 overflow-hidden rounded-full bg-primary/10 font-semibold uppercase text-primary hover:bg-primary/20">{pic && !noPic ? <img src={pic} alt="" referrerPolicy="no-referrer" onError={() => setNoPic(true)} className="size-full rounded-full object-cover" /> : s.user.email?.[0] ?? "?"}</Button></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{s.user.email}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {(!s.home || s.settings) && <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> Your scenes</DropdownMenuItem>}
+        {!s.settings && <DropdownMenuItem onSelect={E.openSettings}><Settings /> Settings</DropdownMenuItem>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={E.signOut}><LogOut /> Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId);
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
