@@ -159,7 +159,7 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   angle: { type: "number" },
   gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
   blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" },
-  component: { type: "string" }, start: { type: "number" }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
+  component: { type: "string" }, start: { type: "number" }, fixed: { type: "boolean" }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -167,7 +167,7 @@ const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
   if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
-    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "hidden" || p === "wrap" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "hidden" || p === "wrap" || p === "fixed" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
   if (!L.parent) return;

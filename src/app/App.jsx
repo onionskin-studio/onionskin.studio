@@ -8,6 +8,7 @@ import { AgentPanel } from "./AgentPanel";
 import { Timeline } from "./Timeline";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
+import { Catalog } from "./Catalog";
 
 // A side panel's width, dragged at its inner edge (or nudged with the arrow keys) and remembered.
 function usePanel(key, def) {
@@ -55,6 +56,7 @@ export default function App() {
         </aside>
       </main>
       <Timeline s={s} />
+      {s.catalog && <Catalog s={s} />}
     </div>
   );
 }

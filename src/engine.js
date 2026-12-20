@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -520,13 +520,13 @@ export const componentFromSelection = () => { const L = more.length ? group() : 
 
 // ---- inspector ----
 export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance", "group"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
-  nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+  nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera"), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
@@ -605,6 +605,7 @@ addEventListener("keydown", (e) => {
   else if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
+  else if (e.key === "Escape" && catalog) openCatalog(false);
   else if (e.key === "Escape" && pe) stopEditing();
   else if (e.key === "Escape" && sel && !brush) select(null);
   else if (e.key === "Escape" && brush) toggleSculpt();
@@ -903,6 +904,32 @@ export async function updateFromLibraries() { // every frame of this file takes 
   snap(), take(doc), changed();
   for (const r of data ?? []) if (r.id !== sceneId && r.doc && take(r.doc)) await sb.from("scenes").update({ doc: r.doc }).eq("id", r.id);
   toast("Updated from the libraries"), loadBoard();
+}
+// ---- the components catalog: every component of this file and your libraries, each in a little scene of its own, playing ----
+let catalog = false;
+export const openCatalog = (on = true) => { catalog = on; if (on) { loadLibs(); fontsLoaded({ layers: [], components: allComponents() }); } notify(); };
+export const allComponents = () => ({ ...Object.fromEntries(libs.flatMap((l) => Object.entries(l.library?.components ?? {}).map(([cid, c]) => [cid, { ...c, lib: l.id }]))), ...doc.components });
+const previews = new Map(); // component → its preview scene (sized to what it draws)
+export function preview(cid, C, t) {
+  let p = previews.get(cid);
+  if (!p || p.C !== C) {
+    const tmp = { w: 2000, h: 2000, bg: "#ffffff", duration: 1, layers: [layer("instance", { id: "i", component: cid, x: 1000, y: 1000, w: 0, h: 0 })], components: { [cid]: C } }, D = expand(tmp), xs = [], ys = [];
+    for (const K of D.layers) if (!["instance", "group", "camera"].includes(K.type)) { const m = matrix(D, K, 0), [a, b, c, d] = box(K, 0, ...(K.type === "text" ? (() => { const T = layoutText(D, K); return [T.w, T.h]; })() : [K.w, K.h])); for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(m, u, v); xs.push(x), ys.push(y); } }
+    const pad = 16, [x0, y0, x1, y1] = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [950, 950, 1050, 1050], dur = Math.max(1, ...C.layers.flatMap((L) => Object.values(L.keys).flatMap((k) => k.map((x) => x.t))));
+    tmp.layers[0].x = 1000 - x0 + pad, tmp.layers[0].y = 1000 - y0 + pad;
+    p = { C, doc: { ...tmp, w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad), duration: dur + 0.6, bg: "#ffffff" } };
+    previews.set(cid, p);
+  }
+  return { src: frameSvg_(p.doc, t % p.doc.duration), w: p.doc.w, h: p.doc.h, duration: p.doc.duration };
+}
+export const copiesOf = (cid) => [doc, ...Object.values(board)].reduce((n, d) => n + d.layers.filter((L) => L.type === "instance" && L.component === cid).length, 0);
+export async function editMain(cid) { // go to the frame of this file where the main is, and select it
+  const here = doc.layers.find((L) => L.component === cid && L.type !== "instance");
+  if (here) return openCatalog(false), select(here.id);
+  const { data } = await sb.from("scenes").select("id,doc").eq("file_id", fileOf()?.id);
+  const r = (data ?? []).find((x) => x.doc?.layers?.some((L) => L.component === cid && L.type !== "instance"));
+  if (!r) return toast("Its main is in another file (a library): open that file to change it");
+  openCatalog(false), await openScene(r.id), select(r.doc.layers.find((L) => L.component === cid && L.type !== "instance").id);
 }
 // The page's other frames, to draw on the board around the one being edited
 let board = {};

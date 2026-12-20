@@ -1,4 +1,6 @@
-import { Component, Group, Library, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
+import { useState } from "react";
+import { Preview, useClock } from "./Catalog";
+import { Component, Group, LayoutGrid, Library, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -23,6 +25,12 @@ const Section = ({ id, title, add, addLabel, children }) => (
   </nav>
 );
 
+// A component's little preview in the list: still, and playing its motion while hovered.
+function Thumb({ cid, c }) {
+  const [on, setOn] = useState(false), t = useClock(on);
+  return <span onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className="ml-1 grid size-6 shrink-0 place-items-center overflow-hidden rounded border bg-white"><Preview cid={cid} c={c} t={on ? t : 0.6} className="max-h-full max-w-full" /></span>;
+}
+
 export function LayersPanel({ s }) {
   const list = [...s.doc.layers].reverse(), page = E.pageOf(s.sceneId), pages = E.pagesOf(E.fileOf(s.sceneId)), frames = E.framesOf(page);
   return (
@@ -39,8 +47,9 @@ export function LayersPanel({ s }) {
       </>}
       {page && <nav aria-labelledby="comps-h" className="shrink-0 border-b pb-1.5">{/* the file's components, ones from libraries, and publishing this file as one */}
         <h2 id="comps-h" className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">Components
+          <Button variant="ghost" size="icon-xs" aria-label="Open the components catalog" title="Catalog: every component, playing" onClick={() => E.openCatalog()} className="ml-auto"><LayoutGrid /></Button>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries"><Library /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries" className="ml-auto"><Library /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
               <DropdownMenuItem onSelect={E.publishLibrary}><Upload /> Publish this file as a library</DropdownMenuItem>
               {s.libs.filter((l) => l.id !== E.fileOf(s.sceneId)?.id).map((l) => <div key={l.id}>
@@ -56,7 +65,7 @@ export function LayersPanel({ s }) {
         <ul className="max-h-32 overflow-y-auto px-1.5">
           {Object.entries(s.doc.components ?? {}).map(([id, c]) => (
             <li key={id} className="group flex h-7 items-center rounded-md pr-1 text-sm hover:bg-muted">
-              <Component className="ml-2 size-3.5 shrink-0 text-primary" aria-hidden /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {s.libs.find((l) => l.id === c.lib)?.name ?? "library"}</span>}</span>
+              <Thumb cid={id} c={c} /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {s.libs.find((l) => l.id === c.lib)?.name ?? "library"}</span>}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Place a copy of ${c.name}`} onClick={() => E.placeComponent(id)}><Plus /></Button>
             </li>))}
           {!Object.keys(s.doc.components ?? {}).length && <li className="px-2 py-1 text-xs text-muted-foreground">None yet: select layers and press ⌥⌘K, or take one from a library.</li>}
