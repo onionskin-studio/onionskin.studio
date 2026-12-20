@@ -18,7 +18,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type === "instance") { const C = doc.components?.[L.component]; return [C?.w || 100, C?.h || 100]; } if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -68,8 +68,22 @@ function draw(g, t, s = 1, ghost) {
 }
 let cv = null, g = null;
 const DPR = Math.min(2, devicePixelRatio || 1);
+// Zoom and pan (the canvas element is scaled with CSS, so pointer maths, which reads its on-screen box, just works). RES: the canvas's pixels per scene px, sharp when zoomed in;
+// K: scene px per screen px, so handles and outlines stay the same size on screen at any zoom.
+let zoom = 1, pan = [0, 0], RES = DPR, K = 1;
+export const view = () => ({ zoom, pan });
+export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the middle)
+  const box = cv?.parentElement?.getBoundingClientRect(), nz = clamp(z, 0.1, 16);
+  if (!box) return;
+  const c = [box.left + box.width / 2, box.top + box.height / 2], m = at ?? c;
+  pan = pan.map((p, i) => m[i] - c[i] - (nz * (m[i] - c[i] - p)) / zoom);
+  if (nz === 1 && !at) pan = [0, 0];
+  (zoom = nz), (RES = Math.min(DPR * Math.max(1, zoom), 4096 / Math.max(doc.w, doc.h))), paint(), notify();
+}
+export const panBy = (dx, dy) => ((pan = [pan[0] - dx, pan[1] - dy]), notify());
+export const fit = () => ((zoom = 1), (pan = [0, 0]), (RES = DPR), paint(), notify());
 export function attach(canvas) { // the stage canvas, once React has made it
-  (cv = canvas), (g = cv.getContext("2d")), (cv.width = 640 * DPR), (cv.height = 400 * DPR);
+  (cv = canvas), (g = cv.getContext("2d")), (cv.width = 640 * RES), (cv.height = 400 * RES);
   Object.assign(cv, { onpointerdown: onDown, onpointermove: onMove, onpointerup: onUp, onpointercancel: onUp, ondblclick: onDbl, onpointerleave: () => brush && ((brush.at = null), paint()) });
   paint();
 }
@@ -77,26 +91,27 @@ const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.durat
 function handles(L) { // the selection box's corners and handles, on the canvas
   const m = matrix(doc, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
   const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
-  return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28, top[1] + ((top[1] - mid[1]) / up) * 28] };
+  return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
 }
 function paint() {
   if (!g) return;
   if (!fontsReady(expand(doc))) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
-  if (cv.width !== doc.w * DPR || cv.height !== doc.h * DPR) (cv.width = doc.w * DPR), (cv.height = doc.h * DPR); // the scene's size (a screen, for UI work)
-  draw(g, T, DPR);
+  if (cv.width !== Math.round(doc.w * RES) || cv.height !== Math.round(doc.h * RES)) (cv.width = Math.round(doc.w * RES)), (cv.height = Math.round(doc.h * RES)); // the scene's size (a screen, for UI work), at the zoom's sharpness
+  K = doc.w / (cv.getBoundingClientRect().width || doc.w);
+  draw(g, T, RES);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
-  if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
+  if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), RES, 0.18);
   if (pen) return drawPen();
   if (brush) return drawBrush();
   const L = cur();
   if (!L || playing || L.hidden || L.type === "camera") return;
   if (editing()) return drawPoints(L);
   const h = handles(L);
-  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
-  (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5), g.setLineDash([5, 4]), g.beginPath(), h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]);
+  g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
+  (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5 * K), g.setLineDash([5 * K, 4 * K]), g.beginPath(), h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]);
   g.beginPath(), g.moveTo(...h.top), g.lineTo(...h.rotate), g.stroke();
   g.fillStyle = "#fff";
-  for (const [u, v] of [h.scale, h.rotate]) g.beginPath(), g.arc(u, v, 6, 0, 2 * Math.PI), g.fill(), g.stroke();
+  for (const [u, v] of [h.scale, h.rotate]) g.beginPath(), g.arc(u, v, 6 * K, 0, 2 * Math.PI), g.fill(), g.stroke();
 }
 
 // ---- editing: undo, keyframes ----
@@ -291,9 +306,9 @@ function sculptMove(px, py) {
 }
 function drawBrush() {
   const L = cur();
-  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5);
-  if (sculptable(L)) { g.setLineDash([5, 4]), g.beginPath(); const h = handles(L); h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]); }
-  if (brush.at) g.beginPath(), g.arc(...brush.at, brush.r, 0, 2 * Math.PI), g.stroke(), (g.fillStyle = "#7b4bd6"), g.beginPath(), g.arc(...brush.at, 2, 0, 2 * Math.PI), g.fill();
+  g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5 * K);
+  if (sculptable(L)) { g.setLineDash([5 * K, 4 * K]), g.beginPath(); const h = handles(L); h.corners.forEach(([x, y]) => g.lineTo(x, y)), g.closePath(), g.stroke(), g.setLineDash([]); }
+  if (brush.at) g.beginPath(), g.arc(...brush.at, brush.r, 0, 2 * Math.PI), g.stroke(), (g.fillStyle = "#7b4bd6"), g.beginPath(), g.arc(...brush.at, 2 * K, 0, 2 * Math.PI), g.fill();
 }
 export const convertToPath = (L) => (snap(), toPath(L), changed());
 
@@ -332,15 +347,15 @@ function penDone(closed) {
 }
 function drawPen() {
   const P = pen.pts, l = P.at(-1);
-  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5);
+  g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1.5 * K);
   if (!l) return;
   const c = penCmds(P, false);
   if (pen.at && !pen.down) c.push(["C", l.ox, l.oy, ...pen.at, ...pen.at]); // the next side, following the pointer
   g.beginPath();
   for (const s of c) s[0] === "M" ? g.moveTo(s[1], s[2]) : s[0] === "L" ? g.lineTo(s[1], s[2]) : g.bezierCurveTo(...s.slice(1));
   g.stroke(), (g.fillStyle = "#fff");
-  if (l.ox !== l.x || l.oy !== l.y) for (const [hx, hy] of [[l.ix, l.iy], [l.ox, l.oy]]) g.beginPath(), g.moveTo(l.x, l.y), g.lineTo(hx, hy), g.stroke(), g.beginPath(), g.arc(hx, hy, 3.5, 0, 2 * Math.PI), g.fill(), g.stroke();
-  P.forEach((q, i) => { (g.fillStyle = i === 0 && P.length > 2 ? "#7b4bd6" : "#fff"), g.fillRect(q.x - 4, q.y - 4, 8, 8), g.strokeRect(q.x - 4, q.y - 4, 8, 8); });
+  if (l.ox !== l.x || l.oy !== l.y) for (const [hx, hy] of [[l.ix, l.iy], [l.ox, l.oy]]) g.beginPath(), g.moveTo(l.x, l.y), g.lineTo(hx, hy), g.stroke(), g.beginPath(), g.arc(hx, hy, 3.5 * K, 0, 2 * Math.PI), g.fill(), g.stroke();
+  P.forEach((q, i) => { (g.fillStyle = i === 0 && P.length > 2 ? "#7b4bd6" : "#fff"), g.fillRect(q.x - 4 * K, q.y - 4 * K, 8 * K, 8 * K), g.strokeRect(q.x - 4 * K, q.y - 4 * K, 8 * K, 8 * K); });
 }
 
 // ---- a path's points (double-click it): drag anchors and handles, double-click the outline to add a point, Delete removes the selected one ----
@@ -394,7 +409,7 @@ function segAt(L, px, py, tol) { // the nearest spot on the outline: { i: its se
 }
 function drawPoints(L) {
   const m = matrix(doc, L, T), c = toCmds(at(L, "d", T)), P = (u, v) => apply(m, u, v);
-  g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 1), g.beginPath();
+  g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = K), g.beginPath();
   for (const s of c) s[0] === "M" ? g.moveTo(...P(s[1], s[2])) : s[0] === "L" ? g.lineTo(...P(s[1], s[2])) : s[0] === "C" ? g.bezierCurveTo(...P(s[1], s[2]), ...P(s[3], s[4]), ...P(s[5], s[6])) : g.closePath();
   g.stroke();
   anchors(c).forEach((A, n) => {
@@ -403,9 +418,9 @@ function drawPoints(L) {
       if (!h) continue;
       const [hx, hy] = P(c[h[0]][h[1]], c[h[0]][h[1] + 1]);
       if (Math.hypot(hx - x, hy - y) < 1) continue;
-      g.beginPath(), g.moveTo(x, y), g.lineTo(hx, hy), g.stroke(), (g.fillStyle = "#fff"), g.beginPath(), g.arc(hx, hy, 3.5, 0, 2 * Math.PI), g.fill(), g.stroke();
+      g.beginPath(), g.moveTo(x, y), g.lineTo(hx, hy), g.stroke(), (g.fillStyle = "#fff"), g.beginPath(), g.arc(hx, hy, 3.5 * K, 0, 2 * Math.PI), g.fill(), g.stroke();
     }
-    (g.fillStyle = n === pe.n ? "#7b4bd6" : "#fff"), g.fillRect(x - 4, y - 4, 8, 8), g.strokeRect(x - 4, y - 4, 8, 8);
+    (g.fillStyle = n === pe.n ? "#7b4bd6" : "#fff"), g.fillRect(x - 4 * K, y - 4 * K, 8 * K, 8 * K), g.strokeRect(x - 4 * K, y - 4 * K, 8 * K, 8 * K);
   });
 }
 export const stopEditing = () => ((pe = null), paint(), notify());
@@ -490,7 +505,10 @@ addEventListener("keydown", (e) => {
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
   if (pen && (e.key === "Enter" || e.key === "Escape")) return e.preventDefault(), penDone(false);
   if (pen && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), pen.pts.pop(), paint();
-  if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
+  if (mod && (k === "=" || k === "+")) e.preventDefault(), setZoom(zoom * 1.25);
+  else if (mod && k === "-") e.preventDefault(), setZoom(zoom / 1.25);
+  else if (mod && k === "0") e.preventDefault(), fit();
+  else if (mod && k === "z") e.preventDefault(), e.shiftKey ? swap(future, past) : swap(past, future);
   else if (mod && k === "y") e.preventDefault(), swap(future, past);
   else if (e.key === " " && !el.closest?.("button")) e.preventDefault(), play();
   else if (e.key === "Escape" && pe) stopEditing();
