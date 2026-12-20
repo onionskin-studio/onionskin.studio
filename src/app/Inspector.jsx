@@ -95,6 +95,11 @@ function ComponentBox({ s, L }) {
   const o = L.overrides ?? {}, parts = C.layers.filter((c) => c.type === "text" || ["rect", "ellipse", "path"].includes(c.type));
   return <>
     <p className="col-span-2 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Component className="size-3.5 text-primary" aria-hidden /> Copy of <span className="font-medium text-foreground">{C.name}</span>: overrides</p>
+    <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1" title="Delays this copy's motion (seconds): stagger copies, e.g. 0, 0.1, 0.2">
+      <span className="text-xs text-muted-foreground">Starts at</span>
+      <LiveInput number value={L.start ?? 0} onValue={(v) => E.setProp(L, "start", Math.min(60, Math.max(-60, v)))} aria-label="Starts at (seconds)" step="0.05" />
+      <span className="text-xs text-muted-foreground">s</span>
+    </div>
     {parts.map((c) => (
       <div key={c.id} className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-1">
         <span className="truncate text-xs text-muted-foreground">{c.name}</span>
