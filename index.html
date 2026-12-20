@@ -10,7 +10,7 @@
 <meta property="og:url" content="https://onionskin.studio/">
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css?v=4">
+<link rel="stylesheet" href="/site.css?v=5">
 <script>
 if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
 </script>
@@ -35,17 +35,8 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
       </div>
       <p class="fine">Sign in with Google or an email link. New here? That same step creates your account.</p>
     </div>
-    <figure class="demo" role="img" aria-label="A dialog opening in the studio, with keyframes on a timeline below. The director scores the first take 5 out of 10: 800 ms linear feels sluggish, try 250 ms ease-out. After the fix it scores 9 out of 10, and the motion exports as CSS keyframes.">
-      <div class="stage">
-        <div class="bar"></div>
-        <i class="ln" style="width:42%"></i><i class="ln" style="width:30%;height:10px"></i>
-        <div class="tiles"><i></i><i></i><i></i></div>
-        <div class="modal"><i style="width:62%;height:12px;background:#d6d3d1"></i><i style="width:75%"></i><i style="width:62%"></i><b></b></div>
-        <div class="tl"><i style="left:8%"></i><i class="lo" style="left:20%"></i><i class="on" style="left:37%"></i><i class="on lo" style="left:53%"></i><i style="left:67%"></i><i class="lo" style="left:83%"></i><span class="ph"></span></div>
-      </div>
-      <p class="note n1"><b>Director · Timing 5/10</b>800 ms linear feels sluggish. Try 250 ms ease-out.</p>
-      <p class="note n2"><b>Director · Timing 9/10</b>Snappy, and it settles. Ready to build.</p>
-      <code class="chip">Export as CSS @keyframes</code>
+    <figure class="demo">
+      <picture><source srcset="/demo-static.svg" media="(prefers-reduced-motion: reduce)"><img src="/demo.svg" width="1440" height="900" alt="This landing page, designed in Onionskin: the hero plays its entrance, then the page scrolls through the features, how the critique works, and the sign-up band."></picture>
     </figure>
   </div>
 

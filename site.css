@@ -33,41 +33,9 @@ a { color: var(--acc); }
 .hero .ctas { justify-content: center; }
 .hero .btn:not(.primary) { border-color: var(--ink); }
 
-/* the demo: a dialog opens, the director scores it, the fix, the export (one 7 s loop) */
-.demo { position: relative; margin: 0 0 40px; }
-.stage { position: relative; aspect-ratio: 680 / 460; border-radius: 16px; background: #fff; border: 2px solid #d6d3d1; box-shadow: 0 20px 50px #2a17501a; overflow: hidden; }
-.stage i, .stage b { position: absolute; display: block; border-radius: 99px; background: #e7e5e4; }
-.bar { height: 8%; margin: 2px; border-radius: 14px; background: #e7e5e4; }
-.ln { left: 6%; top: 15%; height: 3.5%; }
-.ln + .ln { top: 23%; }
-.tiles { position: absolute; inset: 37% 6% 28%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4%; }
-.tiles i { position: static; border-radius: 10px; background: #f5f5f4; }
-.modal { position: absolute; left: 26.5%; top: 31%; width: 47%; height: 45.5%; background: #fff; border: 2px solid #a8a29e; border-radius: 14px; animation: modal 7s infinite; }
-.modal i { position: relative; margin: 0 auto 7%; height: 5px; }
-.modal i:first-child { margin-top: 13%; }
-.modal b { right: 12%; bottom: 13%; width: 37%; height: 19%; border-radius: 10px; background: #1c1917; }
-.tl { position: absolute; inset: auto 1.5% 1.5%; height: 10.5%; border-radius: 10px; background: #f5f5f4; }
-.tl i { top: 33%; width: 9px; height: 9px; border-radius: 1px; background: #a8a29e; transform: rotate(45deg); }
-.tl i.lo { top: auto; bottom: 30%; }
-.tl i.on { background: var(--acc); }
-.ph { position: absolute; top: 0; bottom: 0; left: 3%; width: 2px; background: var(--acc); animation: ph 7s linear infinite; }
-.note { position: absolute; right: -12px; bottom: -44px; width: min(64%, 300px); margin: 0; background: #1a1a1a; color: #d6d3d1; border-radius: 16px; padding: 12px 16px; font-size: 13px; line-height: 1.4; text-align: left; box-shadow: 0 10px 30px #0003; opacity: 0; }
-.note b { display: block; color: #fff; font-size: 14px; margin-bottom: 3px; }
-.n1 { animation: n1 7s infinite; }
-.n2 { animation: n2 7s infinite; }
-.chip { position: absolute; left: 16px; bottom: -36px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: 500 13px ui-monospace, "JetBrains Mono", monospace; box-shadow: 0 4px 14px #0000000f; opacity: 0; animation: chip 7s infinite; }
-@keyframes modal {
-  0%, 20% { opacity: 0; transform: translateY(40px); animation-timing-function: linear; }
-  37.8%, 56.7% { opacity: 1; transform: none; }
-  57.8% { opacity: 0; transform: none; }
-  60% { opacity: 0; transform: translateY(16px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); }
-  65.6%, 94% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: none; }
-}
-@keyframes ph { to { left: 97%; } }
-@keyframes n1 { 0%, 40% { opacity: 0; transform: translateY(8px); } 42.5%, 56.7% { opacity: 1; transform: none; } 59%, 100% { opacity: 0; } }
-@keyframes n2 { 0%, 60% { opacity: 0; transform: translateY(8px); } 62.5%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-@keyframes chip { 0%, 75.6% { opacity: 0; transform: translateY(8px); } 79.5%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+/* the demo: this page as an Onionskin scene, exported as an animated SVG */
+.demo { margin: 0; }
+.demo img { display: block; width: 100%; height: auto; border-radius: 16px; border: 2px solid #d6d3d1; box-shadow: 0 20px 50px #2a17501a; background: #fff; }
 
 section.band { padding: 72px 0; border-top: 1px solid var(--line); }
 section.band h2 { font-weight: 700; font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -.02em; margin: 0 0 10px; }
@@ -103,7 +71,4 @@ footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--m
   .nav .btn { padding: 8px 14px; }
   .navlink { display: none; }
   .hero .btn { width: 100%; }
-  .note { right: 8px; }
-  .demo { margin-bottom: 56px; }
 }
-@media (prefers-reduced-motion: reduce) { .modal, .ph, .n1, .n2, .chip { animation: none; } .n2, .chip { opacity: 1; } .ph { left: 70%; } }
