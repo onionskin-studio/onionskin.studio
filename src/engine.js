@@ -16,7 +16,7 @@ const notify = () => { version++; for (const f of subs) f(); };
 let doc = clean(JSON.parse(localStorage.getItem("onionskin:doc") || "null")) ?? demo();
 let sel = null, selKey = null, T = 0, playing = false, pe = null; // pe: editing a path's points { id, n: the selected anchor or -1 }
 const cur = () => doc.layers.find((L) => L.id === sel);
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -603,7 +603,7 @@ async function fromLink() {
 
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
-let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], agentOn = false, viewer = false;
+let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], project = new URLSearchParams(location.search).get("p"), agentOn = false, viewer = false;
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
   if (!user || !sceneId) return;
@@ -629,9 +629,10 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   }
   if (touch) await sb.from("scenes").update({ opened_at: new Date().toISOString() }).eq("id", id); // opened, not edited: the agent works on the scene you last opened
 }
-async function listScenes() {
-  const { data } = await sb.from("scenes").select("id,name,updated_at,opened_at,share").order("opened_at", { ascending: false });
-  return (scenes = data ?? []), notify(), scenes;
+async function listScenes() { // every page (scene), with the files and projects they live in
+  const [a, b, c] = await Promise.all([sb.from("scenes").select("id,name,file_id,updated_at,opened_at,share").order("opened_at", { ascending: false }),
+    sb.from("files").select("id,name,project_id,created_at"), sb.from("projects").select("id,name").order("name")]);
+  return (scenes = a.data ?? []), (files = b.data ?? []), (projects = c.data ?? []), notify(), scenes;
 }
 async function signedIn(session) {
   const u = session?.user;
@@ -658,38 +659,70 @@ export const openScene = async (id) => {
 };
 export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
 export const goHome = async () => {
-  if (location.pathname !== "/app" || location.search) history.pushState(null, "", "/app");
+  const to = project ? "/app?p=" + project : "/app";
+  if (location.pathname + location.search !== to) history.pushState(null, "", to);
   pause(), (settings = false), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
 };
-addEventListener("popstate", () => { const id = new URLSearchParams(location.search).get("s"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
+addEventListener("popstate", () => { const q = new URLSearchParams(location.search), id = q.get("s"); project = q.get("p"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
 async function loadThumbs() { // each scene's middle frame, drawn here from its saved doc
   const { data } = await sb.from("scenes").select("id,doc");
   for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
   thumbs = { ...thumbs }, notify();
 }
+// A new file (its first page; the database makes the file), in the project you're in.
 export const newScene = async (name, ex) => {
   name = name?.trim();
   if (!name) return;
-  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id").single();
+  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id,file_id").single();
   if (error) return toast(error.message);
+  if (project) await sb.from("files").update({ project_id: project }).eq("id", data.file_id);
   await openScene(data.id);
 };
+// ---- files (pages inside) and projects (files inside), like Figma ----
+export const fileOf = (id = sceneId) => files.find((f) => f.id === scenes.find((r) => r.id === id)?.file_id);
+export const pagesOf = (f) => scenes.filter((r) => r.file_id === f?.id).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); // Page 2 before Page 10
+export const openFile = (f) => { const ps = scenes.filter((r) => r.file_id === f.id); ps.length && openScene(ps[0].id); }; // its last-opened page
+export const addPage = async () => {
+  const f = fileOf(), n = pagesOf(f).length + 1;
+  const { data, error } = await sb.from("scenes").insert({ name: `Page ${n}`, file_id: f.id, doc: { ...demo(), w: doc.w, h: doc.h, ...(doc.ui && { ui: true }), layers: [] } }).select("id").single();
+  error ? toast(error.message) : openScene(data.id);
+};
+const ask = (what, now) => prompt(what, now)?.trim().slice(0, 80);
+export const renameFile = async (f) => { const name = ask("Rename the file", f.name); if (name && name !== f.name) await sb.from("files").update({ name }).eq("id", f.id), listScenes(); };
+export const moveFile = async (f, pid) => { const { error } = await sb.from("files").update({ project_id: pid }).eq("id", f.id); error ? toast(error.message) : (listScenes(), toast(pid ? `Moved to ${projects.find((p) => p.id === pid)?.name}` : "Moved out of the project")); };
+export const deleteFile = async (f) => {
+  if (!confirm(`Delete “${f.name}” and its ${pagesOf(f).length} page(s)? This can't be undone.`)) return;
+  const { error } = await sb.from("files").delete().eq("id", f.id);
+  error ? toast(error.message) : listScenes();
+};
+export const duplicateFile = async (f) => {
+  const { data: nf, error } = await sb.from("files").insert({ name: `${f.name} copy`.slice(0, 80), project_id: f.project_id }).select("id").single();
+  if (error) return toast(error.message);
+  const { data } = await sb.from("scenes").select("name,doc,ref").eq("file_id", f.id);
+  await sb.from("scenes").insert((data ?? []).map((p) => ({ ...p, file_id: nf.id })));
+  listScenes(), loadThumbs();
+};
+export const openProject = (id) => { project = id; history.pushState(null, "", id ? "/app?p=" + id : "/app"); notify(); };
+export const newProject = async () => { const name = ask("Name the project", "Untitled project"); if (!name) return; const { data, error } = await sb.from("projects").insert({ name }).select("id").single(); error ? toast(error.message) : (await listScenes(), openProject(data.id)); };
+export const renameProject = async (p) => { const name = ask("Rename the project", p.name); if (name && name !== p.name) await sb.from("projects").update({ name }).eq("id", p.id), listScenes(); };
+export const deleteProject = async (p) => { if (confirm(`Delete the project “${p.name}”? Its files stay, outside any project.`)) await sb.from("projects").delete().eq("id", p.id), project === p.id && openProject(null), listScenes(); };
 export const renameScene = async (r) => {
-  const name = prompt("Rename the scene", r.name)?.trim();
+  const name = prompt("Rename the page", r.name)?.trim();
   if (!name || name === r.name) return;
   const { error } = await sb.from("scenes").update({ name: name.slice(0, 80) }).eq("id", r.id);
   error ? toast(error.message) : listScenes();
 };
 export const duplicateScene = async (r) => {
   const { data } = await sb.from("scenes").select("doc,ref").eq("id", r.id).single();
-  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref });
+  const { error } = await sb.from("scenes").insert({ name: `${r.name} copy`.slice(0, 80), doc: data?.doc, ref: data?.ref, file_id: r.file_id }); // a page's copy, in the same file
   error ? toast(error.message) : (listScenes(), loadThumbs());
 };
-export const deleteScene = async (r) => {
-  if (!confirm(`Delete “${r.name}”? This can't be undone.`)) return;
+export const deleteScene = async (r) => { // a page; the file goes with its last one
+  const rest = scenes.filter((x) => x.file_id === r.file_id && x.id !== r.id);
+  if (!confirm(rest.length ? `Delete the page “${r.name}”? This can't be undone.` : `“${r.name}” is the file's only page: delete the file? This can't be undone.`)) return;
   const { error } = await sb.from("scenes").delete().eq("id", r.id);
   if (error) return toast(error.message);
-  if (sceneId === r.id) sceneId = null;
+  if (sceneId === r.id) return (sceneId = null), rest.length ? openScene(rest[0].id) : goHome();
   listScenes();
 };
 function loadBar() {

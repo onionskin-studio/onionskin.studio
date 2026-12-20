@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
+import { Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -8,9 +8,25 @@ const ICON = { rect: Square, ellipse: Circle, path: Spline, text: Type, image: I
 const depth = (doc, L) => { let n = 0; for (let p = L; p?.parent && n < 6; p = doc.layers.find((x) => x.id === p.parent)) n++; return n; };
 
 export function LayersPanel({ s }) {
-  const list = [...s.doc.layers].reverse();
+  const list = [...s.doc.layers].reverse(), pages = E.pagesOf(E.fileOf(s.sceneId));
   return (
     <aside aria-labelledby="layers-h" className="flex min-h-0 flex-1 flex-col border-r bg-card">
+      {pages.length > 0 && <nav aria-labelledby="pages-h" className="shrink-0 border-b pb-1.5">{/* the file's pages: options of a wireframe, a site's screens */}
+        <h2 id="pages-h" className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">
+          Pages <Button variant="ghost" size="icon-xs" aria-label="Add a page" onClick={E.addPage}><Plus /></Button>
+        </h2>
+        <ul className="max-h-40 overflow-y-auto px-1.5">
+          {pages.map((r) => { const on = r.id === s.sceneId; return (
+            <li key={r.id} className={cn("group flex h-7 items-center rounded-md pr-1 text-sm", on ? "bg-accent font-medium text-accent-foreground" : "hover:bg-muted")}>
+              <button type="button" aria-current={on ? "page" : undefined} onClick={() => !on && E.openScene(r.id)} onDoubleClick={() => E.renameScene(r)} className="h-full min-w-0 flex-1 truncate rounded-md pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">{r.name}</button>
+              <div className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                <Button variant="ghost" size="icon-xs" aria-label={`Rename ${r.name}`} onClick={() => E.renameScene(r)}><Pencil /></Button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Duplicate ${r.name}`} onClick={() => E.duplicateScene(r)}><Copy /></Button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Delete ${r.name}`} onClick={() => E.deleteScene(r)}><Trash2 /></Button>
+              </div>
+            </li>); })}
+        </ul>
+      </nav>}
       <h2 id="layers-h" className="flex h-10 shrink-0 items-center justify-between px-3 text-xs font-medium text-muted-foreground">
         Layers <span className="tabular-nums">{list.length}</span>
       </h2>

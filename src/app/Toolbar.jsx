@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Video, LogOut, Settings, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Video, LogOut, Settings, Pencil, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -20,32 +20,33 @@ export function Toolbar({ s }) {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{s.user.email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {(!s.home || s.settings) && <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> Your scenes</DropdownMenuItem>}
+        {(!s.home || s.settings) && <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> Your files</DropdownMenuItem>}
         {!s.settings && <DropdownMenuItem onSelect={E.openSettings}><Settings /> Settings</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={E.signOut}><LogOut /> Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId);
+  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile);
   return (
     <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
-      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All scenes" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
         {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
         <span aria-hidden className="relative size-4"><span className="absolute inset-0 rounded-full bg-primary/25" /><span className="absolute inset-[3px] rounded-full bg-primary" /></span>
         <span className={studio ? "max-md:hidden" : ""}>onionskin</span>
       </a></h1>
       {studio && ( // the scene's name up top, like a file name: switch scenes or start one
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-64 max-md:max-w-36"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{s.scenes.find((r) => r.id === s.sceneId)?.name ?? "Scene"}</span><ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="mr-2 min-w-0 max-w-80 max-md:max-w-40"><span aria-hidden className="text-muted-foreground max-md:hidden">/</span><span className="truncate">{theFile?.name ?? "File"}</span>{pages.length > 1 && <span className="truncate text-muted-foreground max-md:hidden">/ {scene?.name}</span>}<ChevronDown className="opacity-60" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-[60vh] w-72 overflow-y-auto">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Your scenes</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Pages in {theFile?.name ?? "this file"}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={s.sceneId ?? ""} onValueChange={E.openScene}>
-              {s.scenes.map((r) => <DropdownMenuRadioItem key={r.id} value={r.id}><span className="truncate">{r.name}</span></DropdownMenuRadioItem>)}
+              {pages.map((r) => <DropdownMenuRadioItem key={r.id} value={r.id}><span className="truncate">{r.name}</span></DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
+            <DropdownMenuItem onSelect={E.addPage}><Plus /> New page</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new scene", "Untitled"))}><Plus /> New scene…</DropdownMenuItem>
-            <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> All scenes</DropdownMenuItem>
+            {theFile && <DropdownMenuItem onSelect={() => E.renameFile(theFile)}><Pencil /> Rename file…</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={E.goHome}><LayoutGrid /> All files</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}

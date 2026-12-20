@@ -1,4 +1,4 @@
-import { Copy, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Folder, FolderOutput, FolderPlus, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
@@ -11,17 +11,26 @@ const ago = (iso) => {
   return "just now";
 };
 
-// Your scenes as a grid, like Figma's files: open one, start one, or rename, duplicate and delete.
+// Your files, like Figma's: projects (folders) first, then files (each with its pages); open one, start one, rename, move, duplicate, delete.
 export function Home({ s }) {
+  const P = s.projects.find((p) => p.id === s.project), inHere = (f) => (f.project_id ?? null) === (P?.id ?? null);
+  const card = (f) => { const ps = s.scenes.filter((r) => r.file_id === f.id); return { f, ps, top: ps[0], edited: ps.reduce((a, r) => (r.updated_at > a ? r.updated_at : a), ""), opened: ps[0]?.opened_at ?? "" }; };
+  const list = s.files.filter(inHere).map(card).filter((c) => c.top).sort((a, b) => (a.opened < b.opened ? 1 : -1));
   return (
     <main className="min-h-0 overflow-y-auto px-4 pb-36 pt-6 sm:px-8">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-5 flex items-center gap-3">
-          <h2 className="mr-auto text-xl font-semibold tracking-tight">Your scenes <span className="ml-1 text-xs font-normal text-muted-foreground">last opened first</span></h2>
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <h2 className="mr-auto flex min-w-0 items-center gap-1 text-xl font-semibold tracking-tight">
+            {P ? <><button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => E.openProject(null)}>Your files</button><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /><span className="truncate">{P.name}</span>
+              <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`More for ${P.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="start"><DropdownMenuItem onSelect={() => E.renameProject(P)}><Pencil /> Rename project…</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={() => E.deleteProject(P)}><Trash2 /> Delete project</DropdownMenuItem></DropdownMenuContent></DropdownMenu></>
+              : <>Your files <span className="ml-1 text-xs font-normal text-muted-foreground">last opened first</span></>}
+          </h2>
+          {!P && <Button variant="outline" onClick={E.newProject}><FolderPlus /> New project</Button>}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button><Plus /> New scene</Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button><Plus /> New file</Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new scene", "Untitled"))}>Blank scene…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => E.newScene(prompt("Name the new file", "Untitled"))}>Blank file…</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start from an example</DropdownMenuLabel>
               {Object.entries(E.EXAMPLES).map(([k, x]) => <DropdownMenuItem key={k} onSelect={() => E.newScene(x.name, k)}>{x.name}</DropdownMenuItem>)}
@@ -31,27 +40,39 @@ export function Home({ s }) {
         {!s.agentOn && s.user && <div className="mb-6 overflow-hidden rounded-xl border bg-card sm:[&_button]:w-auto [&>section]:border-0">
           <AgentPanel s={s} />
         </div>}
-        {!s.user ? <p className="text-sm text-muted-foreground">Loading your scenes…</p>
-          : !s.scenes.length ? <p className="text-sm text-muted-foreground">No scenes yet. Start one, or ask the agent in the chat bar to make one.</p>
-          : <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-6">
-            {s.scenes.map((r) => (
-              <li key={r.id} className="group relative">
-                <button type="button" onClick={() => E.openScene(r.id)} className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {!P && s.projects.length > 0 && <ul aria-label="Projects" className="mb-8 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
+          {s.projects.map((p) => { const n = s.files.filter((f) => f.project_id === p.id).length; return (
+            <li key={p.id}><button type="button" onClick={() => E.openProject(p.id)} className="flex w-full items-center gap-3 rounded-lg border bg-card p-3 text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring">
+              <Folder className="size-5 shrink-0 text-primary" aria-hidden /><span className="min-w-0"><span className="block truncate text-sm font-medium">{p.name}</span><span className="text-xs text-muted-foreground">{n} file{n === 1 ? "" : "s"}</span></span>
+            </button></li>); })}
+        </ul>}
+        {!s.user ? <p className="text-sm text-muted-foreground">Loading your files…</p>
+          : !list.length ? <p className="text-sm text-muted-foreground">{P ? "No files in this project yet. Start one here, or move one in from Your files." : "No files yet. Start one, or ask the agent in the chat bar to make one."}</p>
+          : <ul aria-label="Files" className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-4 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] sm:gap-6">
+            {list.map(({ f, ps, top, edited, opened }) => (
+              <li key={f.id} className="group relative">
+                <button type="button" onClick={() => E.openScene(top.id)} className="block w-full rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <div className="aspect-[16/10] overflow-hidden rounded-lg border bg-white transition-shadow group-hover:shadow-md">
-                    {s.thumbs[r.id] ? <img src={s.thumbs[r.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
+                    {s.thumbs[top.id] ? <img src={s.thumbs[top.id]} alt="" className="size-full object-contain" /> : <div className="size-full animate-pulse bg-muted" />}
                   </div>
-                  <p className="mt-2 truncate pr-8 text-sm font-medium">{r.name}</p>
-                  <p className="pr-8 text-xs text-muted-foreground">Edited {ago(r.updated_at)}{Date.parse(r.opened_at) - Date.parse(r.updated_at) > 60e3 && ` · opened ${ago(r.opened_at)}`}</p>
+                  <p className="mt-2 truncate pr-8 text-sm font-medium">{f.name}</p>
+                  <p className="pr-8 text-xs text-muted-foreground">{ps.length > 1 && `${ps.length} pages · `}Edited {ago(edited)}{Date.parse(opened) - Date.parse(edited) > 60e3 && ` · opened ${ago(opened)}`}</p>
                 </button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`} className="absolute bottom-1.5 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"><MoreHorizontal /></Button>
+                    <Button variant="ghost" size="icon-sm" aria-label={`More for ${f.name}`} className="absolute bottom-1.5 right-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100"><MoreHorizontal /></Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => E.renameScene(r)}><Pencil /> Rename…</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => E.duplicateScene(r)}><Copy /> Duplicate</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => E.renameFile(f)}><Pencil /> Rename…</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => E.duplicateFile(f)}><Copy /> Duplicate</DropdownMenuItem>
+                    {(s.projects.length > 0 || f.project_id) && <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Move to</DropdownMenuLabel>
+                      {f.project_id && <DropdownMenuItem onSelect={() => E.moveFile(f, null)}><FolderOutput /> Out of the project</DropdownMenuItem>}
+                      {s.projects.filter((p) => p.id !== f.project_id).map((p) => <DropdownMenuItem key={p.id} onSelect={() => E.moveFile(f, p.id)}><Folder /> {p.name}</DropdownMenuItem>)}
+                    </>}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onSelect={() => E.deleteScene(r)}><Trash2 /> Delete</DropdownMenuItem>
+                    <DropdownMenuItem variant="destructive" onSelect={() => E.deleteFile(f)}><Trash2 /> Delete</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </li>
