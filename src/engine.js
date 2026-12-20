@@ -1017,7 +1017,7 @@ function loadBar() {
   const s = Object.assign(document.createElement("script"), { src: "https://anymcp.chat/bar.js?v=2", defer: true });
   Object.assign(s.dataset, { anymcp: "", accent: "#7b4bd6", label: "Ask for a critique", logo: "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-96 -96 192 192%22%3E%3Ccircle r=%2296%22 fill=%22%23ebe3fb%22/%3E%3Ccircle cx=%22-11%22 cy=%2219.1%22 r=%2274%22 fill=%22%23cdbbf2%22/%3E%3Ccircle cx=%22-23%22 cy=%2239.8%22 r=%2250%22 fill=%22%23a888e6%22/%3E%3Ccircle cx=%22-35%22 cy=%2260.6%22 r=%2226%22 fill=%22%237b4bd6%22/%3E%3C/svg%3E" });
   document.body.append(s);
-  sb.rpc("agent_on").then(({ data }) => agentOn === null && ((agentOn = !!data), notify())); // known before the bar loads; the bar's own status wins
+  sb.rpc("agent_on").then(({ data, error }) => ((dbOn = !error && !!data), agentOn === null && ((agentOn = dbOn), notify()))); // known before the bar loads
 }
 async function turnOn() { // a fresh token for the agent's calls to /mcp (making one revokes the old)
   const { data, error } = await sb.rpc("token_create", { name: "anymcp" });
@@ -1039,7 +1039,12 @@ async function sync(p) { // an agent (or another tab) changed your scenes: what'
   if (!row || row.file_id === mine) loadBoard(); // the page's other frames, redrawn
 }
 addEventListener("anymcp:changed", () => sync());
-addEventListener("anymcp:status", (e) => ((agentOn = !!e.detail?.on), notify()));
+// The bar's status wins, except an "off" while it's still finding an agent the database says exists (it reports off first, then on)
+let dbOn = null, barOn = false;
+addEventListener("anymcp:status", (e) => {
+  if (e.detail?.on) (agentOn = barOn = true), notify();
+  else if (barOn || dbOn === false) (agentOn = false), (barOn = false), notify();
+});
 export { turnOn };
 export const connectedApps = async () => (await sb.rpc("connected_apps")).data ?? [];
 export const disconnectApp = (name) => sb.rpc("token_revoke", { name });
