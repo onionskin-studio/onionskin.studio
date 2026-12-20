@@ -230,6 +230,7 @@ export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: d
 export { FAMILIES, WEIGHTS, ALIGNS, layoutText, weightsOf };
 // ---- components ----
 export const makeComponent = (L) => (snap(), (L.component = uid()), changed(), toast(`“${L.name}” is a component: place it from Components, and changing it updates every copy`));
+export const setStill = (L, v) => (snap(L.id + "still"), v === "" || !Number.isFinite(+v) ? delete L.still : (L.still = Math.max(0, +v)), changed());
 export const unmakeComponent = (L) => (snap(), delete L.component, changed()); // copies keep its last version
 export const placeComponent = (cid) => add(layer("instance", { component: cid, name: doc.components[cid]?.name ?? "Component", x: doc.w / 2, y: doc.h / 2, w: 0, h: 0, start: 0, overrides: {} }));
 export function setOverride(I, id, k, v) { snap(I.id + id + k); I.overrides = { ...I.overrides, [id]: { ...I.overrides?.[id], [k]: v } }; changed(); }

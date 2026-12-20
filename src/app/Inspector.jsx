@@ -6,6 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import * as E from "@/engine";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 import { useRef } from "react";
 
@@ -98,6 +99,11 @@ function ComponentBox({ s, L }) {
     <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1" title="Delays this copy's motion (seconds): stagger copies, e.g. 0, 0.1, 0.2">
       <span className="text-xs text-muted-foreground">Starts at</span>
       <LiveInput number value={L.start ?? 0} onValue={(v) => E.setProp(L, "start", Math.min(60, Math.max(-60, v)))} aria-label="Starts at (seconds)" step="0.05" />
+      <span className="text-xs text-muted-foreground">s</span>
+    </div>
+    <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1" title="Show the component frozen at this moment of its motion (empty: it plays), e.g. a logo in a nav">
+      <span className="text-xs text-muted-foreground">Still at</span>
+      <Input type="number" step="0.1" min="0" placeholder="plays" value={L.still ?? ""} onChange={(e) => E.setStill(L, e.target.value)} aria-label="Still at (seconds; empty plays the motion)" className="h-7 rounded-md px-2 text-[13px] shadow-none md:text-[13px]" />
       <span className="text-xs text-muted-foreground">s</span>
     </div>
     {parts.map((c) => (

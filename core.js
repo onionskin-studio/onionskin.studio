@@ -75,7 +75,7 @@ function cleanLayers(list, max) {
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
-        ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), overrides: cleanOverrides(L.overrides) }) };
+        ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
   const byId = new Map(out.map((L) => [L.id, L]));
   for (const L of out) { // a parent must exist, and no loops
@@ -112,7 +112,8 @@ export function expand(doc, depth = 0) {
     if (!C) continue;
     const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
     for (const c of C.layers) layers.push({ ...c, ...o[c.id], id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
-      keys: dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, ks.map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
+      keys: Number.isFinite(I.still) ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, [{ t: 0, value: sample(ks, I.still), ease: "linear" }]])) // still: one pose, no motion (a logo in a nav)
+        : dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, ks.map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
   }
   return expand({ ...doc, layers }, depth + 1); // a component can hold copies of others (a logo in a nav): unpack those too
 }
