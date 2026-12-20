@@ -16,14 +16,15 @@ export default function App() {
         <Timeline s={s} />
       </div>
     );
+  // phones: watch, scrub, share and export; editing happens in the chat bar, so the editing panels are desktop-only
   return (
-    <div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto] max-md:h-auto max-md:min-h-full">
+    <div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto] max-md:flex max-md:h-auto max-md:min-h-full max-md:flex-col max-md:pb-36">
       <Toolbar s={s} />
-      <main className="grid min-h-0 grid-cols-[15rem_minmax(0,1fr)_18rem] max-lg:grid-cols-[13rem_minmax(0,1fr)_16rem] max-md:grid-cols-1">
+      <main className="grid min-h-0 grid-cols-[15rem_minmax(0,1fr)_18rem] max-lg:grid-cols-[13rem_minmax(0,1fr)_16rem] max-md:contents">
         <LayersPanel s={s} />
         <Stage s={s} />
-        <aside className="flex min-h-0 flex-col border-l bg-card max-md:border-l-0 max-md:border-t">
-          <Inspector s={s} />
+        <aside className="flex min-h-0 flex-col border-l bg-card max-md:order-3 max-md:border-0">
+          <div className="contents max-md:hidden"><Inspector s={s} /></div>
           <AgentPanel s={s} />
         </aside>
       </main>

@@ -8,30 +8,27 @@
 <meta property="og:title" content="Onionskin: animate it, then have it critiqued">
 <meta property="og:description" content="Keyframes, easings and onion skin, plus an animation director that watches every frame and fixes the motion with you.">
 <meta property="og:url" content="https://onionskin.studio/">
-<link rel="stylesheet" href="/site.css?v=1">
+<link rel="stylesheet" href="/site.css?v=2">
 <script>
 if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
-if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) document.documentElement.classList.add("member");
 </script>
 </head>
 <body>
-<header class="wrap nav">
+<header class="nav"><div class="wrap">
   <a class="brand" href="/">onionskin<span>.studio</span></a>
-  <a class="btn guest" href="/login">Sign in</a>
-  <a class="btn primary guest" href="/login?next=%2Fapp">Get started</a>
-  <a class="btn primary member-only" href="/app">Open the studio</a>
-</header>
+  <a class="navlink" href="#how">How it works</a>
+  <a class="btn primary" href="/app">Open the studio</a>
+</div></header>
 
 <main>
   <div class="wrap hero">
     <div>
       <h1>Animate it.<br>Then have it <em>critiqued</em>.</h1>
-      <p class="lede">Onionskin is a small animation studio with an animation director built in. It watches your motion frame by frame, tells you what's off with the timing, easing, staging and clarity, and fixes it with you.</p>
+      <p class="lede">Onionskin is a small animation studio with an animation director built in. Describe a scene and it animates it; it watches your motion frame by frame, tells you what's off with the timing, easing, staging and clarity, and fixes it with you.</p>
       <div class="ctas">
-        <a class="btn primary guest" href="/login?next=%2Fapp">Start animating</a>
-        <a class="btn primary member-only" href="/app">Open the studio</a>
-        <a class="btn" href="#how">How it works</a>
+        <a class="btn primary" href="/app">Start animating, free</a>
       </div>
+      <p class="fine">Sign in with Google or an email link. New here? That same step creates your account.</p>
     </div>
     <figure class="demo" role="img" aria-label="A ball bouncing across the canvas with faint onion-skin copies tracing its arc, and a critique note: the rise is good, but it hangs too long at the top.">
       <div class="stage">
@@ -60,9 +57,9 @@ if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) documen
       <h2 id="how-h">How the critique works</h2>
       <p>The director is an AI agent that can open your scene, render any frame and edit the keyframes, the same way you do.</p>
       <ul class="cards">
-        <li><span class="n">1</span><h3>Sign in</h3><p>With Google or an email link. Your scenes save as you go and stay in sync across devices.</p></li>
+        <li><span class="n">1</span><h3>Open the studio</h3><p>Sign in with Google or an email link. Your scenes save as you go and stay in sync across devices.</p></li>
         <li><span class="n">2</span><h3>Turn on the agent</h3><p>It runs on your own Claude account. Setup takes a couple of minutes, once.</p></li>
-        <li><span class="n">3</span><h3>Ask for a critique</h3><p>It scores timing, easing, staging and clarity, explains why, and can make the fixes. Undo takes any of them back.</p></li>
+        <li><span class="n">3</span><h3>Just ask</h3><p>"Make the ball heavier", "critique this". It scores timing, easing, staging and clarity, explains why, and makes the fixes. On your phone, the chat is the whole studio.</p></li>
       </ul>
     </div>
   </section>
@@ -72,8 +69,7 @@ if (Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) documen
       <h2 id="go-h">Make something move today.</h2>
       <p style="margin-inline:auto">Your first scene starts with an example you can pull apart.</p>
       <div class="ctas">
-        <a class="btn primary guest" href="/login?next=%2Fapp">Get started</a>
-        <a class="btn primary member-only" href="/app">Open the studio</a>
+        <a class="btn primary" href="/app">Open the studio</a>
       </div>
     </div>
   </section>

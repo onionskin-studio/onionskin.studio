@@ -21,14 +21,14 @@ export function Timeline({ s }) {
   const ease = s.selKey?.k.ease, eases = ease && !E.EASE_LIST.includes(ease) ? [...E.EASE_LIST, ease] : E.EASE_LIST;
   const lane = (children, cls) => <div data-lane className={cn("relative h-full", cls)}>{children}</div>;
   return (
-    <footer aria-label="Timeline" className="border-t bg-card">
+    <footer aria-label="Timeline" className="border-t bg-card max-md:order-2 max-md:border-b">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
-        <Button size="icon-sm" className="rounded-full" aria-label={s.playing ? "Pause" : "Play"} onClick={E.play}>{s.playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}</Button>
+        <Button size="icon-sm" className="rounded-full max-md:size-11" aria-label={s.playing ? "Pause" : "Play"} onClick={E.play}>{s.playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}</Button>
         <output className="w-24 font-mono text-xs tabular-nums text-muted-foreground"><span className="text-foreground">{T.toFixed(2)}</span> / {doc.duration.toFixed(2)}s</output>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">Duration
+        <label className="flex items-center gap-2 text-xs max-md:hidden text-muted-foreground">Duration
           <LiveInput number value={doc.duration} onValue={E.setDuration} step={0.1} min={0.2} max={20} className="w-16" aria-label="Duration in seconds" />
         </label>
-        <div className="flex items-center gap-2"><Checkbox id="loop" checked={doc.loop} onCheckedChange={(v) => E.setLoop(!!v)} /><Label htmlFor="loop" className="text-xs font-normal">Loop</Label></div>
+        <div className="flex items-center gap-2 max-md:hidden"><Checkbox id="loop" checked={doc.loop} onCheckedChange={(v) => E.setLoop(!!v)} /><Label htmlFor="loop" className="text-xs font-normal">Loop</Label></div>
         <div className="flex items-center gap-2"><Checkbox id="onion" checked={s.onion} onCheckedChange={(v) => E.setOnion(!!v)} /><Label htmlFor="onion" className="text-xs font-normal">Onion skin</Label></div>
         {s.selKey && (
           <div className="ml-auto flex items-center gap-2 rounded-md bg-accent/60 py-0.5 pl-3 pr-0.5">
@@ -48,8 +48,8 @@ export function Timeline({ s }) {
           </div>
         )}
       </div>
-      <div className="relative max-h-52 touch-none select-none overflow-y-auto pb-2 pr-4 text-xs" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <div className="sticky top-0 z-10 grid h-6 grid-cols-[9rem_1fr] bg-card">
+      <div className="relative max-h-52 touch-none select-none overflow-y-auto pb-2 pr-4 text-xs max-md:px-4" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <div className="sticky top-0 z-10 grid h-6 grid-cols-[9rem_1fr] bg-card max-md:h-10 max-md:grid-cols-[0_1fr]">
           <span />
           <div data-lane ref={ruler} className="relative h-full cursor-ew-resize border-b">
             {ticks.map((t) => <span key={t} className="absolute top-1 -translate-x-1/2 font-mono text-[10px] text-muted-foreground first:translate-x-0 last:-translate-x-full" style={{ left: pct(t) }}>{t}s</span>)}
@@ -58,7 +58,7 @@ export function Timeline({ s }) {
         {[...doc.layers].reverse().map((L) => {
           const on = L.id === s.sel, times = [...new Set(Object.values(L.keys).flat().map((k) => k.t))];
           return (
-            <div key={L.id}>
+            <div key={L.id} className="max-md:hidden">
               <div className={cn("grid h-7 grid-cols-[9rem_1fr] items-center", on && "bg-accent/50")}>
                 <button type="button" onClick={() => E.select(L.id)} className={cn("h-full truncate px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", on ? "font-medium text-accent-foreground" : "text-muted-foreground hover:text-foreground")}>{L.name}</button>
                 {lane(times.map((t) => <i key={t} className="absolute top-1/2 size-1.5 -translate-1/2 rounded-full bg-muted-foreground/50" style={{ left: pct(t) }} />), "cursor-ew-resize border-b border-border/60")}
@@ -79,7 +79,7 @@ export function Timeline({ s }) {
             </div>
           );
         })}
-        <div aria-hidden className="pointer-events-none absolute inset-y-0 left-36 right-4">
+        <div aria-hidden className="pointer-events-none absolute inset-y-0 left-36 right-4 max-md:left-4">
           <div className="absolute inset-y-0 w-px bg-playhead" style={{ left: pct(T) }}><span className="absolute -left-1 top-0 size-2 rotate-45 rounded-[1px] bg-playhead" /></div>
         </div>
       </div>

@@ -13,15 +13,17 @@ a { color: var(--acc); }
 .brand { font-weight: 800; font-size: 20px; color: var(--ink); text-decoration: none; letter-spacing: -.01em; }
 .brand span { color: var(--acc); }
 
-.nav { display: flex; align-items: center; gap: 10px; padding-block: 18px; }
+.nav { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
+.nav .wrap { display: flex; align-items: center; gap: 20px; padding-block: 12px; }
 .nav .brand { margin-right: auto; }
-.member .guest, .member-only { display: none; }
-.member .member-only { display: inline-flex; }
+.navlink { color: var(--mute); font-weight: 600; text-decoration: none; padding: 10px 0; }
+.navlink:hover { color: var(--ink); }
+.fine { color: var(--mute); font-size: 14px; margin: 14px 0 0; }
 
 .hero { display: grid; grid-template-columns: 1fr 1.1fr; gap: 48px; align-items: center; padding-block: 56px 112px; }
 .hero h1 { font-weight: 750; font-size: clamp(36px, 5.4vw, 60px); line-height: 1.04; letter-spacing: -.03em; margin: 0 0 18px; }
 .hero h1 em { font-style: normal; color: var(--acc); }
-.lede { font-size: 19px; color: var(--mute); margin: 0 0 28px; max-width: 32em; }
+.lede { font-size: 19px; color: var(--mute); margin: 0 0 28px; text-wrap: pretty; max-width: 32em; }
 .ctas { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* the demo: a bounce with its onion skin, and a note from the director */
@@ -73,7 +75,9 @@ footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--m
 @media (max-width: 820px) {
   .hero { grid-template-columns: 1fr; padding-top: 24px; }
   .cards { grid-template-columns: 1fr; }
-  .nav .btn { min-height: 40px; padding: 8px 12px; }
+  .nav .btn { padding: 8px 14px; }
+  .navlink { display: none; }
+  .hero .btn { width: 100%; }
   .note { right: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .mover, .ball { animation: none; } .ball { top: 12%; left: 46%; } }

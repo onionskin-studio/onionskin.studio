@@ -22,7 +22,7 @@ export function Toolbar({ s }) {
         <Button asChild size="sm" className="ml-auto"><a href="/login?next=%2Fapp" onClick={E.remix}>Sign up to remix this</a></Button>
       ) : (
         <>
-          <div role="toolbar" aria-label="Add a layer" className="flex items-center gap-0.5">
+          <div role="toolbar" aria-label="Add a layer" className="max-md:hidden flex items-center gap-0.5">
             {SHAPES.map(([t, label, Icon]) => (
               <Tip key={t} label={label}><Button variant="ghost" size="icon-sm" aria-label={`Add ${label.toLowerCase()}`} onClick={() => E.addShape(t)}><Icon /></Button></Tip>
             ))}
@@ -31,12 +31,12 @@ export function Toolbar({ s }) {
             <Tip label="Image"><Button variant="ghost" size="icon-sm" aria-label="Add image" onClick={() => file.current.click()}><ImagePlus /></Button></Tip>
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (E.addImage(e.target.files[0]), (e.target.value = ""))} />
           </div>
-          <Separator orientation="vertical" className="mx-2 !h-5" />
+          <Separator orientation="vertical" className="mx-2 !h-5 max-md:hidden" />
           <Tip label="Undo" keys={`${mod}Z`}><Button variant="ghost" size="icon-sm" aria-label="Undo" disabled={!s.canUndo} onClick={E.undo}><Undo2 /></Button></Tip>
           <Tip label="Redo" keys={`${mod}⇧Z`}><Button variant="ghost" size="icon-sm" aria-label="Redo" disabled={!s.canRedo} onClick={E.redo}><Redo2 /></Button></Tip>
           <div className="ml-auto flex items-center gap-1.5">
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Reference image"><Frame /> <span className="max-sm:sr-only">Reference</span></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" aria-label="Reference image" className="max-md:hidden"><Frame /> <span className="max-sm:sr-only">Reference</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">A picture to work toward: shown faintly behind the canvas, and the agent compares against it.</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => refFile.current.click()}>{s.ref ? "Replace" : "Choose"} reference image…</DropdownMenuItem>
@@ -45,7 +45,7 @@ export function Toolbar({ s }) {
             </DropdownMenu>
             <input ref={refFile} type="file" accept="image/*" hidden onChange={(e) => (E.setRef(e.target.files[0]), (e.target.value = ""))} />
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm"><FilePlus2 /> <span className="max-sm:sr-only">New</span></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="max-md:hidden"><FilePlus2 /> <span className="max-sm:sr-only">New</span></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start over from (you can undo this)</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => E.newDoc()}>The bouncing-ball demo</DropdownMenuItem>
