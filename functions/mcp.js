@@ -98,7 +98,7 @@ async function critRound(kind, a, { env, uid }) {
   await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: kind === "design" ? { ...all, design: me } : { ...me, design: all.design } }) });
   const lens = C.lenses[Math.min(n, C.lenses.length) - 1], next = n < 3 ? `At least ${3 - n} more round${n === 2 ? "" : "s"} to go.` : "Stop when nothing would make it better.";
   const d = row.doc, img = kind === "design" ? await filmstrip(d, [clamp(+a.at || 0, 0, d.duration)], 640) : await filmstrip(d, evenly(d, 8), 320);
-  return [{ type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look again (render_frames): did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
+  return [{ type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
 
 // ---- the tools ----
@@ -135,7 +135,7 @@ const TOOLS = [
     run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=updated_at.desc&select=id,name,updated_at`)) },
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
-  { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Watch this before every critique and after every fix.",
+  { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
     inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" } }), annotations: RO,
     run: async (a, { env, uid }) => {
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
@@ -281,6 +281,8 @@ const TOOLS = [
     } },
 ];
 
+// Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
+const SHOW = new Set(["new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layer", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
@@ -299,7 +301,15 @@ export async function onRequestPost({ request, env }) {
   if (msg.method !== "tools/call") return reply(msg.id, { error: { code: -32601, message: "Method not found" } });
   const tool = TOOLS.find((t) => t.name === msg.params?.name);
   if (!tool) return reply(msg.id, { error: { code: -32602, message: `Unknown tool ${msg.params?.name}` } });
-  try { return reply(msg.id, { result: { content: await tool.run(msg.params.arguments ?? {}, { env, uid, origin: new URL(request.url).origin }) } }); }
+  const args = msg.params.arguments ?? {};
+  try {
+    const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
+    if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async ({ doc: d }) => { // let the agent see what it just did
+      const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
+      content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`));
+    }, () => {});
+    return reply(msg.id, { result: { content } });
+  }
   catch (e) { return reply(msg.id, { result: { content: text(e.message || "Something went wrong"), isError: true } }); }
 }
 export const onRequestGet = () => new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
