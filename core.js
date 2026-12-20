@@ -48,7 +48,7 @@ export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: t
 export function clean(d) {
   if (!d || !Array.isArray(d.layers)) return null;
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
-  const out = { w: 640, h: 400, bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
+  const out = { w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
     layers: d.layers.filter((L) => ["rect", "ellipse", "path", "text", "image"].includes(L?.type)).slice(0, 150).map((L) => {
       const keys = {};
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
@@ -214,4 +214,33 @@ export function curvePoint(cmds, n) {
   if (!A) throw new Error(`No point ${n}`);
   for (const [i] of A.at) toC(i), toC(i + 1);
   return out;
+}
+
+// ---- the motion as CSS, for building it: one @keyframes per animated property group, each segment with its curve ----
+export const SIZES = [["Animation", 640, 400], ["Square", 1080, 1080], ["Phone", 390, 844, true], ["Tablet", 834, 1194, true], ["Desktop", 1440, 900, true]];
+const cssEase = (e) => /^(linear|ease(-in|-out|-in-out)?|steps\(\d+\)|cubic-bezier\(.*\))$/.test(e) ? e
+  : `linear(${Array.from({ length: 33 }, (_, i) => +easeOf(e)(i / 32).toFixed(3)).join(", ")})`; // back, bounce, elastic: sampled
+export function toCss(doc, name = "scene") {
+  const r = (n) => +n.toFixed(2), D = doc.duration, cls = (L) => "os-" + String(L.id).replace(/[^\w-]/g, "-"), rules = [], frames = [];
+  for (const L of doc.layers) {
+    const groups = [
+      ["translate", ["x", "y"], (t) => `${r(at(L, "x", t) - at(L, "x", 0))}px ${r(at(L, "y", t) - at(L, "y", 0))}px`],
+      ["rotate", ["rotation"], (t) => `${r(at(L, "rotation", t))}deg`],
+      ["scale", ["scale", "sx", "sy"], (t) => { const s = at(L, "scale", t); return `${r(s * (at(L, "sx", t) ?? 1))} ${r(s * (at(L, "sy", t) ?? 1))}`; }],
+      ["opacity", ["opacity"], (t) => r(at(L, "opacity", t))],
+      [L.type === "text" ? "color" : L.type === "path" ? "fill" : "background-color", ["fill"], (t) => at(L, "fill", t)],
+      ...(L.type === "path" ? [["d", ["d"], (t) => `path("${at(L, "d", t)}")`]] : []),
+    ].filter(([, ps]) => ps.some((p) => L.keys[p]?.length));
+    if (!groups.length) continue;
+    const anims = groups.map(([prop, ps, val]) => {
+      const keys = ps.flatMap((p) => L.keys[p] ?? []), times = [...new Set([0, ...keys.map((k) => clamp(k.t, 0, D)), D])].sort((a, b) => a - b);
+      const easeInto = (t) => keys.find((k) => Math.abs(k.t - t) < 1e-6)?.ease ?? "linear"; // the curve that arrives at t
+      const n = `${cls(L)}-${prop.replace(/-.*/, "")}`;
+      frames.push(`@keyframes ${n} {\n${times.map((t, i) => `  ${r((t / D) * 100)}% { ${prop}: ${val(t)};${i < times.length - 1 ? ` animation-timing-function: ${cssEase(easeInto(times[i + 1]))};` : ""} }`).join("\n")}\n}`);
+      return `${n} ${D}s linear ${doc.loop ? "infinite" : "both"}`;
+    });
+    rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")} */\n${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
+  }
+  if (!rules.length) return `/* ${name}: nothing is animated yet */`;
+  return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element. */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;
 }

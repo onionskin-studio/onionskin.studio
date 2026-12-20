@@ -28,6 +28,10 @@ export function Timeline({ s }) {
         <label className="flex items-center gap-2 text-xs max-md:hidden text-muted-foreground">Duration
           <LiveInput number value={doc.duration} onValue={E.setDuration} step={0.1} min={0.2} max={20} className="w-16" aria-label="Duration in seconds" />
         </label>
+        <Select value={String(E.SIZES.findIndex(([, w, h]) => w === doc.w && h === doc.h)).replace("-1", "")} onValueChange={(i) => E.setSize(E.SIZES[+i])}>
+          <SelectTrigger size="sm" aria-label="Canvas size" className="h-7 w-auto gap-1.5 text-xs shadow-none max-md:hidden"><SelectValue placeholder={`${doc.w}×${doc.h}`} /></SelectTrigger>
+          <SelectContent>{E.SIZES.map(([n, w, h], i) => <SelectItem key={n} value={i + ""} className="text-xs">{n} <span className="text-muted-foreground">{w}×{h}</span></SelectItem>)}</SelectContent>
+        </Select>
         <div className="flex items-center gap-2 max-md:hidden"><Checkbox id="loop" checked={doc.loop} onCheckedChange={(v) => E.setLoop(!!v)} /><Label htmlFor="loop" className="text-xs font-normal">Loop</Label></div>
         <div className="flex items-center gap-2"><Checkbox id="onion" checked={s.onion} onCheckedChange={(v) => E.setOnion(!!v)} /><Label htmlFor="onion" className="text-xs font-normal">Onion skin</Label></div>
         {s.selKey && (

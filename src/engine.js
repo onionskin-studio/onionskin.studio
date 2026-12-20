@@ -1,10 +1,10 @@
 // Onionskin's editor engine: the document, undo, the canvas (draw, select, drag, pen, point editing), playback, export and the cloud.
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
-export { FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
+export { SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
 let version = 0, onion = true;
 const subs = new Set();
@@ -75,6 +75,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
 }
 function paint() {
   if (!g) return;
+  if (cv.width !== doc.w * DPR || cv.height !== doc.h * DPR) (cv.width = doc.w * DPR), (cv.height = doc.h * DPR); // the scene's size (a screen, for UI work)
   draw(g, T, DPR);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
   if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), DPR, 0.18);
@@ -352,6 +353,7 @@ export function setProp(L, p, v, type) { // an inspector field: a select applies
 }
 export { toggleKey, keyAt };
 export const setDuration = (v) => { if (!Number.isFinite(v)) return; snap(), (doc.duration = clamp(v, 0.2, 20)), (T = clamp(T, 0, doc.duration)), changed(); };
+export const setSize = ([, w, h, ui]) => (snap(), Object.assign(doc, { w, h }), ui ? (doc.ui = true) : delete doc.ui, changed());
 export const setLoop = (on) => (snap(), (doc.loop = on), changed());
 export const setOnion = (on) => ((onion = on), paint(), notify());
 export const setEase = (e) => { if (!selKey || !easeOf(e)) return toast("That isn't a valid cubic-bezier"); snap(), (selKey.k.ease = e), changed(); };
@@ -465,6 +467,11 @@ export const exportGif = async () => {
   download(new Blob([await gif(list, c.width, c.height, 50)], { type: "image/gif" }), "onionskin.gif");
 };
 const svgOf = (d, t) => `<svg xmlns="http://www.w3.org/2000/svg" width="${d.w}" height="${d.h}" viewBox="0 0 ${d.w} ${d.h}">${frameSvg(d, t).replaceAll('font-family="Inter"', 'font-family="Inter, system-ui, sans-serif"')}</svg>`;
+export const exportCss = async () => { // the motion as CSS @keyframes, to build it with
+  const name = scenes.find((r) => r.id === sceneId)?.name ?? "scene", css = toCss(doc, name);
+  download(new Blob([css], { type: "text/css" }), "onionskin.css");
+  await navigator.clipboard?.writeText(css).then(() => toast("CSS downloaded and copied"), () => {});
+};
 export const exportSvg = () => { // the frame at the playhead, as vector
   const svg = svgOf(doc, T);
   download(new Blob([svg], { type: "image/svg+xml" }), `onionskin-${T.toFixed(2)}s.svg`);

@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
@@ -18,6 +18,7 @@ async function png(svg) {
 }
 const b64 = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 async function filmstrip(doc, times, cellW) {
+  if (doc.h > doc.w) cellW = Math.round(cellW * Math.max(0.5, doc.w / doc.h)); // a phone screen: narrower cells, so the picture stays small
   const s = cellW / doc.w, ch = Math.round(doc.h * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
   let body = "";
   times.forEach((t, i) => {
@@ -89,9 +90,29 @@ const CRIT = {
       "Judge. Does each move have a purpose, and does the idea read at a glance? Choreography: one main move with the rest still or in support, things happening in turn, not all at once: overlapping action, the parts starting and stopping a few frames apart, not every key on the same frame. Does a loop meet its start without a pop? Does everything stay on the canvas?",
       "Studio crit: what's working (keep it), what isn't, and one bold what-if you haven't tried: a bigger anticipation, a different ease, a held pose, or a smaller move.",
     ] },
+  ui_design: {
+    judge: "hierarchy, layout, spacing and clarity",
+    act: "edit_layer for size, position and spacing, add_layers or remove_layers for parts you made",
+    restart: "rebuild the layout from a simpler grid (remove only layers you made; ask before touching the user's)",
+    lenses: [
+      "Describe and analyse. Name each region (nav, hero, content, actions) and its job. Layout: one grid with consistent margins and gutters, spacing from one scale (multiples of 8 px), edges that align, real proportions for this screen (touch targets 44 px or more, text readable at this width).",
+      "Interpret. What should the user see first, second and third, and do size, weight, contrast and position say so? One primary action, unmistakably; greys for structure, one accent at most.",
+      "Judge. Would a stranger know what this screen is and what to do in five seconds? Is anything crowded, orphaned, a few pixels off, or decoration without a job?",
+      "Studio crit: what's working (keep it), what isn't, and one bold what-if you haven't tried: a different layout, a bigger jump in hierarchy, or a section removed.",
+    ] },
+  ui_motion: {
+    judge: "timing, easing, choreography and purpose",
+    act: "set_keyframes for timing and easing, edit_layer for layout",
+    restart: "start_over and rebuild the motion around what it should tell the user",
+    lenses: [
+      "Describe and analyse. Beat by beat, what moves and for how long. UI timing: 150-250 ms for small things (buttons, toggles, tooltips), 250-400 ms for panels and pages, never much more; entering eases out (fast start, soft landing), leaving eases in and runs about a third faster; things come from where they belong (a drawer from its edge, a menu from its button).",
+      "Interpret. What does the motion tell the user: where this came from, what changed, where to look next? Motion that only decorates is noise.",
+      "Judge. Choreography: related items staggered 30-60 ms with one leading; nothing bounces, squashes or spins on functional parts; nothing makes the user wait to act. Would it still feel right the hundredth time, and with reduced motion (a fade instead)?",
+      "Studio crit: what's working (keep it), what isn't, and one bold what-if you haven't tried: shorter, a different origin, or no motion at all.",
+    ] },
 };
 async function critRound(kind, a, { env, uid }) {
-  const row = await load(env, uid, a.scene), C = CRIT[kind];
+  const row = await load(env, uid, a.scene), ui = !!row.doc.ui, C = CRIT[ui ? `ui_${kind}` : kind];
   const all = row.crit ?? {}, prev = (kind === "design" ? all.design : all) ?? {};
   const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc))));
   const fresh = !prev.n || Date.now() - (prev.at ?? 0) > 20 * 60e3; // a new session of critique after 20 idle minutes (the user's own edits reset it too)
@@ -102,9 +123,9 @@ async function critRound(kind, a, { env, uid }) {
   const d = row.doc, img = kind === "design" ? await filmstrip(d, [clamp(+a.at || 0, 0, d.duration)], 640) : await filmstrip(d, evenly(d, 8), 320);
   // Judge against a target, not in a vacuum: the scene's reference, or for a drawing with none, the house style.
   const ref = /^data:(image\/[\w+]+);base64,(.+)$/.exec((await db(env, `scenes?id=eq.${row.id}&select=ref`))[0]?.ref ?? "");
-  const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
+  const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" && !ui ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
   const vs = ref ? `The first picture is the target (the scene's reference), the second the work. First list what's different from the target, biggest first (proportions, shapes, colours, line, pose${kind === "design" ? "" : ", and how the motion would feel"}): those differences are what fail.`
-    : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
+    : ui ? "No reference is set: judge it as a wireframe for this screen size (flat greys, one accent at most), not against the house style." : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
   return [...target, { type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
 
@@ -269,12 +290,15 @@ const TOOLS = [
       ls.splice(i, 1), ls.splice({ top: ls.length, bottom: 0, up: Math.min(ls.length, i + 1), down: Math.max(0, i - 1) }[a.to], 0, L);
       return brief(row, await save(env, row, { ...row.doc, layers: ls }));
     } },
-  { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background. retime: true stretches every keyframe to the new duration.",
-    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, retime: { type: "boolean" } }),
+  { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background; w/h, the canvas size in px (100-2000; a screen for UI work: phone 390×844, tablet 834×1194, desktop 1440×900; layers keep their positions); ui: true for website or app motion (critiques then judge it as UI). retime: true stretches every keyframe to the new duration.",
+    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" } }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       if (a.background !== undefined) check("fill", a.background), (d.bg = a.background);
       if (a.loop !== undefined) d.loop = !!a.loop;
+      if (a.w) d.w = a.w;
+      if (a.h) d.h = a.h;
+      if (a.ui !== undefined) a.ui ? (d.ui = true) : delete d.ui;
       if (a.duration !== undefined) {
         const nd = clamp(+a.duration || d.duration, 0.2, 20);
         if (a.retime) for (const L of d.layers) for (const p in L.keys) for (const k of L.keys[p]) k.t = +((k.t * nd) / d.duration).toFixed(3);
@@ -301,6 +325,8 @@ const TOOLS = [
       for (const L of d.layers) for (const p in L.keys) (L[p] = L.keys[p][0].value), delete L.keys[p];
       return brief(row, await save(env, row, d));
     } },
+  { name: "export_css", description: "The scene's motion as CSS (@keyframes and animation per layer, with each segment's easing), for the user to build it with: give it to them in a code block.", inputSchema: obj({ scene: SCENE }), annotations: RO,
+    run: async (a, { env, uid }) => { const row = await load(env, uid, a.scene); return text(toCss(row.doc, row.name)); } },
   { name: "share_link", description: "A link that opens a copy of the scene in anyone's editor.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid, origin }) => {
       const { doc } = await load(env, uid, a.scene), z = new Uint8Array(await new Response(new Blob([JSON.stringify(doc)]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
