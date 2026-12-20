@@ -5,6 +5,7 @@ import { SIMS, simulate } from "../physics.js";
 import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
+import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS } from "../fonts.js";
 export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
 
 let version = 0, onion = true;
@@ -18,7 +19,11 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings });
 
 // ---- drawing ----
-const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text" && textBox.get(L)) || [L.w, L.h];
+const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
+// Fonts: the same .ttf files the server draws with (fonts.js lays text out and turns it into outlines, so the canvas and every export match)
+const getFont = (u) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
+export const fontsLoaded = (d = doc) => loadFonts(d, getFont);
+const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (paths.size > 200) paths.clear(); paths.set(d, (p = new Path2D(d))); } return p; };
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 const lbox = (L, t) => box(L, t, ...dims(L)); // [x0, y0, x1, y1] in the layer's own coordinates
 function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's own coordinates
@@ -39,10 +44,9 @@ function draw(g, t, s = 1, ghost) {
     if (L.blur > 0) g.filter = `blur(${L.blur * s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`; // filters work in device pixels
     (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
-      (g.font = `700 ${L.size}px system-ui, sans-serif`), (g.textAlign = "center"), (g.textBaseline = "middle");
-      textBox.set(L, [Math.ceil(g.measureText(L.text).width) || 10, Math.round(L.size * 1.2)]); // measured, never saved
-      if (L.fillType !== "none") g.fillText(L.text, 0, 0);
-      if (L.strokeWidth > 0) g.strokeText(L.text, 0, 0);
+      const p = path2d(layoutText(doc, L).d);
+      if (L.fillType !== "none") g.fill(p);
+      if (L.strokeWidth > 0) g.stroke(p);
     } else if (L.type === "image") {
       const i = L.src && img(L.src);
       if (i?.complete && i.naturalWidth) g.drawImage(i, -L.w / 2, -L.h / 2, L.w, L.h);
@@ -74,6 +78,7 @@ function handles(L) { // the selection box's corners and handles, on the canvas
 }
 function paint() {
   if (!g) return;
+  if (!fontsReady(doc)) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
   if (cv.width !== doc.w * DPR || cv.height !== doc.h * DPR) (cv.width = doc.w * DPR), (cv.height = doc.h * DPR); // the scene's size (a screen, for UI work)
   draw(g, T, DPR);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
@@ -137,7 +142,22 @@ function add(L) {
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
 }
 export const addCamera = () => { const C = doc.layers.find((L) => L.type === "camera"); C ? select(C.id) : add(layer("camera", { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 })); };
-export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a" }) })));
+export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
+export { FAMILIES, WEIGHTS, ALIGNS, layoutText };
+// A font of the user's own (one they're licensed to use on the web): checked here, stored in Storage with a public link (previews, exports and share links draw with it), then used on the layer.
+export async function uploadFont(L, f) {
+  if (!f || !user) return;
+  let F;
+  try { F = parseFont(await f.arrayBuffer()); } catch (e) { return toast(e.message); }
+  const family = prompt("Font family name (as it should appear in the Font menu)", f.name.replace(/\.(ttf|otf)$/i, "").replace(/[-_](regular|bold|medium|semibold|light|black|thin|\d{3}).*$/i, ""))?.trim().slice(0, 60);
+  if (!family) return;
+  const weight = Math.round(clamp(+prompt("Its weight (100–900: 400 regular, 700 bold)", /bold/i.test(f.name) ? "700" : "400") || 400, 100, 900) / 100) * 100;
+  if (!confirm(`Only upload fonts you're licensed to use on the web. "${family}" ${weight} will be stored with an unlisted public link, so previews, exports and share links can draw it. Continue?`)) return;
+  const path = `${user.id}/${crypto.randomUUID()}.ttf`, { error } = await sb.storage.from("fonts").upload(path, f, { contentType: "font/ttf" });
+  if (error) return toast("Couldn't upload the font: " + error.message);
+  snap(), (doc.fonts = [...(doc.fonts ?? []).filter((x) => !(x.family === family && x.weight === weight)), { family, weight, url: sb.storage.from("fonts").getPublicUrl(path).data.publicUrl }]);
+  (L.font = family), (L.weight = weight), changed(), toast(`${family} ${weight} added${F.glyph(0x41) ? "" : " (it has no Latin letters)"}`);
+}
 export async function addImage(f) {
   if (!f) return;
   try {
@@ -376,10 +396,11 @@ export const toggleHidden = (L) => (snap(), (L.hidden = !L.hidden), changed());
 export function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1); if (sel === L.id) sel = null; selKey = null, rebuild(); }
 
 // ---- inspector ----
-export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera"].includes(L.type), drawn: (L) => L.type !== "camera", path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
   nonimage: (L) => !["image", "camera"].includes(L.type), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
-export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "text", "text"], ["size", "Font size", "number", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
-  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
+export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
+  ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
+  ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
   ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"]];
@@ -391,7 +412,7 @@ function reparent(L, pid) { // attach without a jump: keep where it is on the ca
 }
 // ---- inspector and timeline actions ----
 export function setProp(L, p, v, type) { // an inspector field: a select applies at once, typing is one undo step per burst
-  if (type === "select") return snap(), p === "parent" ? reparent(L, v) : (L[p] = v), changed();
+  if (type === "select" || type === "check") return snap(), p === "parent" ? reparent(L, v) : (L[p] = p === "weight" ? +v : v), changed();
   snap(L.id + p), put(L, p, v), changed();
 }
 export { toggleKey, keyAt };
@@ -512,21 +533,23 @@ async function gif(frames, W, H, ms) {
   return put(0x3b), out.slice(0, o);
 }
 export const exportGif = async () => {
-  pause();
+  pause(), await fontsLoaded();
   const { c, list } = frames(20);
   download(new Blob([await gif(list, c.width, c.height, 50)], { type: "image/gif" }), "onionskin.gif");
 };
-const svgOf = (d, t) => `<svg xmlns="http://www.w3.org/2000/svg" width="${d.w}" height="${d.h}" viewBox="0 0 ${d.w} ${d.h}">${frameSvg(d, t).replaceAll('font-family="Inter"', 'font-family="Inter, system-ui, sans-serif"')}</svg>`;
+const svgOf = (d, t) => `<svg xmlns="http://www.w3.org/2000/svg" width="${d.w}" height="${d.h}" viewBox="0 0 ${d.w} ${d.h}">${frameSvg(d, t)}</svg>`; // text is outlines: no fonts needed to view it
 export const exportCss = async () => { // the motion as CSS @keyframes, to build it with
   const name = scenes.find((r) => r.id === sceneId)?.name ?? "scene", css = toCss(doc, name);
   download(new Blob([css], { type: "text/css" }), "onionskin.css");
   await navigator.clipboard?.writeText(css).then(() => toast("CSS downloaded and copied"), () => {});
 };
-export const exportSvg = () => { // the frame at the playhead, as vector
+export const exportSvg = async () => { // the frame at the playhead, as vector
+  await fontsLoaded();
   const svg = svgOf(doc, T);
   download(new Blob([svg], { type: "image/svg+xml" }), `onionskin-${T.toFixed(2)}s.svg`);
 };
 export const exportVideo = async () => {
+  await fontsLoaded();
   const type = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
   if (!type) throw new Error("This browser can't record video; try Export GIF");
   pause();
@@ -641,7 +664,7 @@ export const goHome = async () => {
 addEventListener("popstate", () => { const id = new URLSearchParams(location.search).get("s"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
 async function loadThumbs() { // each scene's middle frame, drawn here from its saved doc
   const { data } = await sb.from("scenes").select("id,doc");
-  for (const r of data ?? []) { const d = clean(r.doc); if (d) thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2)); }
+  for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
   thumbs = { ...thumbs }, notify();
 }
 export const newScene = async (name, ex) => {

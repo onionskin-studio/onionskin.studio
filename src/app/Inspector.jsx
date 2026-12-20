@@ -5,15 +5,24 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import * as E from "@/engine";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
+import { useRef } from "react";
 
-const GROUPS = [["Layer", ["name", "parent", "text", "size", "d"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
+const GROUPS = [["Layer", ["name", "parent", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
 const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry"]); // short numbers sit two to a row
 const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
 const FILLS = { solid: "Solid", linear: "Linear gradient", radial: "Radial gradient", none: "None (outline only)" };
-const NONE = "__none";
+const NONE = "__none", UPLOAD = "__upload", ALIGN = { left: "Left", center: "Centre", right: "Right" };
+const Pick = ({ label, value, set, items }) => (
+  <Select value={String(value)} onValueChange={set}>
+    <SelectTrigger size="sm" aria-label={label} className="h-7 w-full min-w-0 text-[13px] shadow-none"><SelectValue /></SelectTrigger>
+    <SelectContent>{items.map(([v, t]) => <SelectItem key={v} value={String(v)}>{t}</SelectItem>)}</SelectContent>
+  </Select>
+);
 
 function Field({ s, L, f }) {
+  const fontFile = useRef(null);
   const [p, label, type] = f, animatable = E.PROPS.includes(p), v = animatable ? E.at(L, p, s.T) : L[p];
   const set = (x) => E.setProp(L, p, x, type), key = animatable && (
     <KeyButton on={!!E.keyAt(L, p)} animated={!!L.keys[p]?.length} label={`${E.keyAt(L, p) ? "Remove" : "Add"} ${label} keyframe at ${s.T.toFixed(2)}s`} onClick={() => E.toggleKey(L, p)} />
@@ -36,6 +45,19 @@ function Field({ s, L, f }) {
         <SelectContent>{E.FILL_TYPES.map((t) => <SelectItem key={t} value={t}>{FILLS[t]}</SelectItem>)}</SelectContent>
       </Select>
     );
+  else if (p === "font") { // the built-in families, the user's own, and a way to add one
+    const own = [...new Set((s.doc.fonts ?? []).map((f) => f.family))].filter((x) => !E.FAMILIES[x]);
+    control = <><Pick label={label} value={L.font ?? "Inter"} set={(x) => (x === UPLOAD ? fontFile.current.click() : set(x))}
+      items={[...Object.keys(E.FAMILIES), ...own, ...(L.font && !E.FAMILIES[L.font] && !own.includes(L.font) ? [L.font] : [])].map((x) => [x, x]).concat([[UPLOAD, "Upload a font…"]])} />
+      <input ref={fontFile} type="file" accept=".ttf,.otf,font/ttf,font/otf" hidden onChange={(e) => (E.uploadFont(L, e.target.files[0]), (e.target.value = ""))} /></>;
+  }
+  else if (p === "weight") {
+    const ws = E.FAMILIES[L.font ?? "Inter"] ? E.WEIGHTS : (s.doc.fonts ?? []).filter((f) => f.family === L.font).map((f) => f.weight);
+    control = <Pick label={label} value={L.weight ?? 700} set={set} items={[...new Set([...ws, L.weight ?? 700])].sort((a, b) => a - b).map((w) => [w, `${w}${{ 400: " Regular", 500: " Medium", 600: " Semibold", 700: " Bold" }[w] ?? ""}`])} />;
+  }
+  else if (p === "align") control = <Pick label={label} value={L.align ?? "center"} set={set} items={E.ALIGNS.map((a) => [a, ALIGN[a]])} />;
+  else if (type === "check") control = <Checkbox checked={!!L[p]} onCheckedChange={(x) => set(!!x)} aria-label={label} />;
+  else if (type === "textarea") control = <LiveInput multiline value={v} onValue={set} aria-label={label} />;
   else if (type === "color") control = <ColorInput value={v} onValue={set} label={label} />;
   else control = <LiveInput value={v} number={type === "number"} onValue={(x) => set(p === "opacity" ? Math.min(1, Math.max(0, x)) : x)} aria-label={label}
       step={["opacity", "scale", "sx", "sy"].includes(p) ? 0.05 : 1} min={p === "opacity" ? 0 : undefined} max={p === "opacity" ? 1 : undefined}
@@ -52,6 +74,12 @@ function Field({ s, L, f }) {
       <span className="truncate text-xs text-muted-foreground">{label}</span>{control}{key || <span />}
     </div>
   );
+}
+
+// Said whenever the text isn't drawn as set: a missing font or weight, or characters no font here has.
+function FontNote({ doc, L }) {
+  const T = E.layoutText(doc, L), msg = [T.why && !T.loading && `${T.why}: showing ${T.used}.`, T.missing.length > 0 && `No font here has ${T.missing.join(" ")}.`].filter(Boolean).join(" ");
+  return msg ? <p role="status" className="col-span-2 rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">{msg}</p> : null;
 }
 
 export function Inspector({ s }) {
@@ -86,6 +114,7 @@ export function Inspector({ s }) {
                 <fieldset key={title} className="grid grid-cols-2 gap-x-2 gap-y-1.5">
                   <legend className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{title}</legend>
                   {fs.map((f) => <Field key={f[0]} s={s} L={L} f={f} />)}
+                  {title === "Text" && <FontNote doc={s.doc} L={L} />}
                   {title === "Layer" && L.type === "path" && (
                     <Button variant={s.editing ? "secondary" : "outline"} size="sm" className="col-span-2 mt-1 h-7 text-xs" onClick={() => (s.editing ? E.stopEditing() : E.editPoints(L))}>
                       <Spline /> {s.editing ? "Done editing points" : "Edit points"}

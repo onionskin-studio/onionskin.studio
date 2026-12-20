@@ -6,6 +6,7 @@ import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
+import { loadFonts, fontIssues, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
@@ -19,7 +20,12 @@ async function png(svg) {
   return out;
 }
 const b64 = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+// Fonts: the same files the editor uses (the site's own /fonts, or a user's in Storage), laid out by fonts.js into outlines.
+let ASSETS = null;
+const getFont = (u) => (/^https:/.test(u) ? fetch(u) : ASSETS.fetch(new Request(new URL(u, "https://onionskin.studio")))).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
+const fontNote = (doc) => { const f = fontIssues(doc); return f.length ? text(`Text not drawn as set: ${f.join("; ")}.`) : []; };
 async function filmstrip(doc, times, cellW) {
+  await loadFonts(doc, getFont);
   if (doc.h > doc.w) cellW = Math.round(cellW * Math.max(0.5, doc.w / doc.h)); // a phone screen: narrower cells, so the picture stays small
   const s = cellW / doc.w, ch = Math.round(doc.h * s), cols = Math.min(cellW > 400 ? 2 : 4, times.length), rows = Math.ceil(times.length / cols), lab = 22, gap = 8;
   let body = "";
@@ -128,7 +134,7 @@ async function critRound(kind, a, { env, uid }) {
   const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" && !ui ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
   const vs = ref ? `The first picture is the target (the scene's reference), the second the work. First list what's different from the target, biggest first (proportions, shapes, colours, line, pose${kind === "design" ? "" : ", and how the motion would feel"}): those differences are what fail.`
     : ui ? "No reference is set: judge it as a wireframe for this screen size (flat greys, one accent at most), not against the house style." : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
-  return [...target, { type: "image", data: img, mimeType: "image/png" }, ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
+  return [...target, { type: "image", data: img, mimeType: "image/png" }, ...fontNote(d), ...text(`${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
 
 // ---- the tools ----
@@ -140,6 +146,7 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" },
   px: { type: "number" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
   text: { type: "string" }, size: { type: "number" }, hidden: { type: "boolean" },
+  font: { type: "string" }, weight: { type: "number", minimum: 100, maximum: 900 }, lineHeight: { type: "number" }, letterSpacing: { type: "number" }, align: { type: "string", enum: ALIGNS }, wrap: { type: "boolean" },
   d: { type: "string" }, radius: { type: "number", minimum: 0 },
   fillType: { type: "string", enum: FILL_TYPES }, fill2: COLOR,
   angle: { type: "number" },
@@ -152,7 +159,7 @@ const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
   if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
-    : p === "text" || p === "name" || p === "parent" ? typeof v !== "string" : p === "hidden" ? typeof v !== "boolean" : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+    : p === "text" || p === "name" || p === "parent" || p === "font" ? typeof v !== "string" : p === "hidden" || p === "wrap" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
   if (!L.parent) return;
@@ -173,7 +180,7 @@ const TOOLS = [
     inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" } }), annotations: RO,
     run: async (a, { env, uid }) => {
       const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
-      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`)];
+      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
   { name: "new_scene", description: 'Start a new scene (it becomes the open one). example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
     inputSchema: obj({ name: { type: "string" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
@@ -391,6 +398,7 @@ const reply = (id, body, status = 200, headers = {}) => new Response(JSON.string
 const signIn = (request, id) => reply(id, { error: { code: -32001, message: `Unauthorized: sign in to Onionskin. MCP apps: OAuth (see the www-authenticate header). An agent that can't receive a browser redirect: POST ${new URL(request.url).origin}/oauth/device {"client_name": "<your name>"}, show the user verification_uri_complete (they click Allow), then every \`interval\` seconds POST /oauth/token with grant_type=urn:ietf:params:oauth:grant-type:device_code and the device_code until it returns access_token; send that as Authorization: Bearer.` } }, 401,
   { "www-authenticate": `Bearer resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource"` });
 export async function onRequestPost({ request, env }) {
+  ASSETS = env.ASSETS;
   let msg;
   try { msg = await request.json(); } catch { return reply(null, { error: { code: -32700, message: "Parse error" } }, 400); }
   if (msg?.id === undefined || msg.id === null) return new Response(null, { status: 202 }); // a notification
@@ -408,7 +416,7 @@ export async function onRequestPost({ request, env }) {
     const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
     if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async ({ doc: d }) => { // let the agent see what it just did
       const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
-      content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`));
+      content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`), ...fontNote(d));
     }, () => {});
     return reply(msg.id, { result: { content } });
   }

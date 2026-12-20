@@ -1,4 +1,5 @@
 // Onionskin's document model, shared by the editor (app.js) and the agent's MCP tools (functions/mcp.js).
+import { layoutText, FAMILIES, ALIGNS } from "./fonts.js";
 export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "d"]; // the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
 export const FILL_TYPES = ["solid", "linear", "radial", "none"]; // linear/radial: a gradient from fill to fill2
 export const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE\s,.+-]{1,8000}$/; // SVG path data, nothing else
@@ -48,7 +49,9 @@ export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: t
 export function clean(d) {
   if (!d || !Array.isArray(d.layers)) return null;
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
-  const out = { w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
+  const fonts = (Array.isArray(d.fonts) ? d.fonts : []).filter((f) => typeof f?.family === "string" && f.family && typeof f.url === "string" && f.url.startsWith(FONT_URL)).slice(0, 24)
+    .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
+  const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
     layers: d.layers.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera"].includes(L?.type)).slice(0, 150).map((L) => {
       const keys = {};
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
@@ -58,7 +61,9 @@ export function clean(d) {
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
-        hidden: !!L.hidden, keys, ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 200), size: clamp(num(L.size, 36), 4, 400) }),
+        hidden: !!L.hidden, keys, ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
+          weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
+          align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }) };
     }) };
   const byId = new Map(out.layers.map((L) => [L.id, L]));
@@ -155,7 +160,7 @@ export function frameSvg(doc, t) {
     out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o ? `<path d="${o}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
       : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
       : L.type === "path" ? `<path d="${esc(at(L, "d", t))}" ${fa}/>`
-      : L.type === "text" ? `<text font-family="Inter" font-weight="700" font-size="${L.size}" text-anchor="middle" dominant-baseline="central" fill="${L.fillType === "none" ? "none" : f}"${sw}>${esc(L.text)}</text>`
+      : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
       : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>";
   });
   return out;
@@ -163,6 +168,7 @@ export function frameSvg(doc, t) {
 
 // The Supabase project behind sign-in and saved scenes (the publishable key is public by design; RLS guards the data).
 export const SUPABASE_URL = "https://kpdkrkqgiejeoecjeloo.supabase.co", SUPABASE_KEY = "sb_publishable__JE7hah9M4NPYe2wKP0fsg_kO094QbW";
+export const FONT_URL = `${SUPABASE_URL}/storage/v1/object/public/fonts/`; // a user's own fonts, uploaded in the editor
 
 // ---- editing a path point by point, like Illustrator's direct selection (the editor's point tool and the agent's edit_path) ----
 // Commands: absolute ["M", x, y], ["L", x, y], ["C", x1, y1, x2, y2, x, y], ["Z"]. H/V become L, S/Q/T/A become C.
@@ -284,7 +290,8 @@ export function toCss(doc, name = "scene") {
       frames.push(`@keyframes ${n} {\n${times.map((t, i) => `  ${r((t / D) * 100)}% { ${prop}: ${val(t)};${i < times.length - 1 ? ` animation-timing-function: ${cssEase(easeInto(times[i + 1]))};` : ""} }`).join("\n")}\n}`);
       return `${n} ${D}s linear ${doc.loop ? "infinite" : "both"}`;
     });
-    rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")} */\n${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
+    const font = L.type === "text" ? `  font: ${L.weight ?? 700} ${L.size}px/${L.lineHeight ?? 1.2} ${FAMILIES[L.font]?.stack ?? `"${String(L.font).replace(/["\\<]/g, "")}", system-ui, sans-serif`};${L.letterSpacing ? ` letter-spacing: ${L.letterSpacing}px;` : ""} text-align: ${L.align ?? "center"};${L.wrap ? ` width: ${L.w}px;` : " white-space: pre;"}\n` : "";
+    rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")} */\n${font}${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
   }
   if (!rules.length) return `/* ${name}: nothing is animated yet */`;
   return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element.${doc.layers.some((L) => ["z", "rx", "ry"].some((p) => L[p] || L.keys[p]?.length)) ? ` For depth and tilt, give their container perspective: ${perspective(doc)}px and transform-style: preserve-3d (the camera isn't exported).` : ""} */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;

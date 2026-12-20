@@ -2,6 +2,7 @@
 import { EXAMPLES, MOTIONS, STYLE } from "../../examples.js";
 import { SIMS } from "../../physics.js";
 import { EASE_LIST } from "../../core.js";
+import { FAMILIES } from "../../fonts.js";
 
 export const GUIDE = {
   layers: `The scene: w×h canvas (640×400 unless set_scene sizes it), duration (s), loop, background, and layers bottom to top.
@@ -9,7 +10,8 @@ A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h,
 - sx/sy: squash and stretch along its own axes (1 = none); keep the volume (sx·sy ≈ 1).
 - px/py: the pivot, in its own coordinates: it turns and scales about (px, py), e.g. an arm's shoulder end, a body's feet.
 - parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it; its opacity multiplies with the parent's (fade a card and its label fades too).
-- text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
+- text layers: text (\\n for a new line), size (px), font (${Object.keys(FAMILIES).join(", ")}, or a font the user uploaded: see the scene's fonts), weight (400-700; 100-900 for an uploaded font that has it), lineHeight (× size, default 1.2), letterSpacing (px), align (left, center, right), wrap (true: lines break at the layer's width w, like a text box; false: the box fits the text). x/y is the text box's centre. Text is drawn as outlines from the font files, identical in the editor, your pictures and every export; a missing font, weight or character is drawn with a fallback and reported with the picture.
+- d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
 - fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
 - z, rx, ry: depth and tilt (2.5D, guide depth).
 add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
