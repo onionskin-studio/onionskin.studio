@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, LogOut, Settings, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Video, LogOut, Settings, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -63,6 +63,7 @@ export function Toolbar({ s }) {
             <Tip label="Sculpt" keys="drag an outline; [ ] size"><Button variant="ghost" size="icon-sm" aria-label="Sculpt brush" aria-pressed={!!s.brush} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={E.toggleSculpt}><Hand /></Button></Tip>
             <Tip label="Text"><Button variant="ghost" size="icon-sm" aria-label="Add text" onClick={() => E.addShape("text")}><Type /></Button></Tip>
             <Tip label="Image"><Button variant="ghost" size="icon-sm" aria-label="Add image" onClick={() => file.current.click()}><ImagePlus /></Button></Tip>
+            <Tip label="Camera" keys="pan, dolly, orbit"><Button variant="ghost" size="icon-sm" aria-label="Add a camera" onClick={E.addCamera}><Video /></Button></Tip>
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => (E.addImage(e.target.files[0]), (e.target.value = ""))} />
           </div>
           <Separator orientation="vertical" className="mx-2 !h-5 max-md:hidden" />

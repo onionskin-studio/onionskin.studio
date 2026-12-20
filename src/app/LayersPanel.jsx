@@ -1,10 +1,10 @@
-import { ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type } from "lucide-react";
+import { ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import * as E from "@/engine";
 
-const ICON = { rect: Square, ellipse: Circle, path: Spline, text: Type, image: Image };
+const ICON = { rect: Square, ellipse: Circle, path: Spline, text: Type, image: Image, camera: Video };
 const depth = (doc, L) => { let n = 0; for (let p = L; p?.parent && n < 6; p = doc.layers.find((x) => x.id === p.parent)) n++; return n; };
 
 export function LayersPanel({ s }) {

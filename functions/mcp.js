@@ -136,7 +136,7 @@ const SCENE = { type: "string", description: "Scene id; leave out for the scene 
 const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
 // What each prop means is in guide("layers"); the schema only types them, so it stays small in every tool list.
 const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
-  name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number" },
+  name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, rx: { type: "number" }, ry: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number" },
   scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" },
   px: { type: "number" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
   text: { type: "string" }, size: { type: "number" }, hidden: { type: "boolean" },
@@ -210,7 +210,7 @@ const TOOLS = [
       return [{ type: "image", data, mimeType: type }, ...text("Reference set: work toward this. The critiques will compare against it.")];
     } },
   { name: "add_layers", description: "Add layers on top, bottom to top, in one step: build a whole character or set at once. Each item: type (rect, ellipse, path, text), an optional id of your own (so later items can attach to it with parent) and props. x/y is the centre (on the canvas, or relative to the parent's centre).",
-    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
+    inputSchema: obj({ scene: SCENE, layers: { type: "array", minItems: 1, maxItems: 80, items: obj({ type: { type: "string", enum: ["rect", "ellipse", "path", "text", "camera"] }, id: { type: "string", pattern: "^[\\w-]{1,40}$" }, props: LAYER_PROPS }, ["type"]) } }, ["layers"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const it of a.layers) {

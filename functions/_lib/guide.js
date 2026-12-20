@@ -11,6 +11,7 @@ A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h,
 - parent: the id it is attached to ("" for none): its x/y/rotation/scale are then relative to the parent's centre and it moves with it.
 - text and size (font px) for text; d for paths (SVG path data around (0,0) = its x/y; reshape with sculpt (push and pull like clay, in canvas px; turns a rect or ellipse into a path) or edit_path (point by point) rather than rewriting d); radius for rect corners.
 - fillType: solid, linear or radial (gradient from fill to fill2), none (outline only); angle (linear, 90 = fill at top); gx/gy (radial highlight offset, -0.5..0.5); blur (soft edge px).
+- z, rx, ry: depth and tilt (2.5D, guide depth).
 add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
 
   keys: `x, y, rotation, scale, sx, sy, opacity, fill and d can be animated: keys[prop] = [{t (seconds), value, ease}].
@@ -39,6 +40,12 @@ Principles to reach for: slow in and slow out, arcs, anticipation, follow-throug
   style: `Work from reference, not memory. If the scene has a reference picture (set_reference, or one the user chose in the editor), you're working toward it; if the user describes a look, find a picture of it and set it. Otherwise use the house style:
 ${STYLE}`,
 
+  depth: `2.5D, like After Effects' 3D layers: flat layers placed and turned in space, seen through a perspective camera.
+- z: depth in px, positive toward the viewer: nearer layers draw bigger, move more (parallax) and in front (layers sort by their top parent's depth, so a character keeps its own stacking).
+- rx, ry: tilt in degrees about the layer's horizontal and vertical axes (a card flip is ry 0 → 180; past 90 you see it mirrored). Children tilt with their parent.
+- A camera (add_layers type camera, one per scene; it draws nothing): x/y is the point it looks at (mid-canvas by default), z dollies in (+) or out, rx/ry orbit around the point, rotation rolls, scale zooms. Animate it with keys like any layer.
+- Perspective distance is 1.5× the canvas's longer side. Big tilts are approximate (no keystone across one layer), so keep a tilted layer modest in size or tilt below about 60° unless it's flipping.
+Uses: parallax layers (background z -400, foreground +150, then pan the camera's x), cards fanning or flipping, a slow orbit for an establishing shot, UI cards tilting toward the pointer. export_css carries z and tilt (the camera isn't exported).`,
   ui: `Website and app motion (the user designing a UI before building it): set_scene ui: true with the screen's size (phone 390×844, tablet 834×1194, desktop 1440×900). Wireframe in flat greys at real proportions: one grid, spacing in multiples of 8 px, touch targets 44 px+, one accent at most.
 UI motion is fast: 150-250 ms for small things, 250-400 ms for panels and pages; entering eases out, leaving eases in and runs about a third faster; things come from where they belong; related items stagger 30-60 ms; no squash, bounce or characters on functional parts; settle (guide physics) gives a natural landing. The critiques judge ui scenes as UI.
 export_css gives the motion as CSS @keyframes, one class per layer (translate is an offset from where it starts): hand it to the user in a code block. share_link publishes a link anyone can watch.`,

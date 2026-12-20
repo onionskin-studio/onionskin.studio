@@ -1,5 +1,5 @@
 // Onionskin's document model, shared by the editor (app.js) and the agent's MCP tools (functions/mcp.js).
-export const FPS = 24, PROPS = ["x", "y", "rotation", "scale", "sx", "sy", "opacity", "fill", "d"]; // the animatable ones (sx/sy: squash and stretch; d: a path's shape, so it can morph)
+export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "d"]; // the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
 export const FILL_TYPES = ["solid", "linear", "radial", "none"]; // linear/radial: a gradient from fill to fill2
 export const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE\s,.+-]{1,8000}$/; // SVG path data, nothing else
 const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
@@ -37,7 +37,7 @@ export const EASE_LIST = ["linear", "ease", "ease-in", "ease-out", "ease-in-out"
 // ---- the document ----
 export const uid = () => Math.random().toString(36).slice(2, 8);
 export const BLOB = "M -60 -40 C -20 -80 60 -60 60 0 C 60 50 0 70 -40 50 C -80 30 -90 -10 -60 -40 Z";
-export const layer = (type, extra = {}) => ({ id: uid(), name: type, type, x: 320, y: 200, w: 120, h: 120, rotation: 0, scale: 1, sx: 1, sy: 1, px: 0, py: 0, opacity: 1, fill: "#7b4bd6", stroke: "#1a1a1a", strokeWidth: 0,
+export const layer = (type, extra = {}) => ({ id: uid(), name: type, type, x: 320, y: 200, z: 0, w: 120, h: 120, rotation: 0, rx: 0, ry: 0, scale: 1, sx: 1, sy: 1, px: 0, py: 0, opacity: 1, fill: "#7b4bd6", stroke: "#1a1a1a", strokeWidth: 0,
   fillType: "solid", fill2: "#1a1a1a", angle: 90, gx: -0.15, gy: -0.2, blur: 0, radius: 0, parent: "", ...(type === "path" && { d: BLOB }), keys: {}, ...extra });
 export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: true, layers: [
   layer("rect", { id: "ground", name: "Ground", y: 362, w: 520, h: 8, fill: "#1a1a1a" }),
@@ -49,12 +49,12 @@ export function clean(d) {
   if (!d || !Array.isArray(d.layers)) return null;
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
   const out = { w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
-    layers: d.layers.filter((L) => ["rect", "ellipse", "path", "text", "image"].includes(L?.type)).slice(0, 150).map((L) => {
+    layers: d.layers.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera"].includes(L?.type)).slice(0, 150).map((L) => {
       const keys = {};
       for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
       for (const p in keys) if (!keys[p].length) delete keys[p];
       return { ...layer(L.type), id: String(L.id ?? uid()).slice(0, 40), name: String(L.name ?? L.type).slice(0, 60), x: num(L.x, 320), y: num(L.y, 200), w: num(L.w, 120), h: num(L.h, 120),
-        rotation: num(L.rotation, 0), scale: num(L.scale, 1), sx: num(L.sx, 1), sy: num(L.sy, 1), px: num(L.px, 0), py: num(L.py, 0), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
+        z: num(L.z, 0), rx: num(L.rx, 0), ry: num(L.ry, 0), rotation: num(L.rotation, 0), scale: num(L.scale, 1), sx: num(L.sx, 1), sy: num(L.sy, 1), px: num(L.px, 0), py: num(L.py, 0), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
@@ -72,14 +72,46 @@ export function clean(d) {
 
 export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
 
-// Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head). [a b c d e f] like SVG matrix().
+// Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head), seen through the camera. [a b c d e f] like SVG matrix().
 // It turns and scales about its pivot (px, py in its own coordinates, like CSS transform-origin: a shoulder, a hip), and sx/sy squash and stretch along its own axes.
-const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-export function matrix(doc, L, t, depth = 0) {
-  const a = (at(L, "rotation", t) * Math.PI) / 180, s = at(L, "scale", t), u = s * (at(L, "sx", t) ?? 1), v = s * (at(L, "sy", t) ?? 1), px = L.px ?? 0, py = L.py ?? 0;
-  const m = [Math.cos(a) * u, Math.sin(a) * u, -Math.sin(a) * v, Math.cos(a) * v], own = [...m, at(L, "x", t) + px - m[0] * px - m[2] * py, at(L, "y", t) + py - m[1] * px - m[3] * py];
+// 2.5D: z moves it toward the viewer, rx/ry tilt it (CSS's translateZ, rotateX, rotateY), and a camera layer pans (x/y: where it looks), dollies (z), orbits (rx/ry), rolls and zooms.
+// The 3D place is flattened to a 2D affine at the layer's centre with CSS-style perspective: exact there, without keystone across a tilted layer, so canvas, SVG and the agent's pictures all still work.
+const mul3 = (m, n) => { const r = []; for (let c = 0; c < 4; c++) for (let i = 0; i < 3; i++) r.push(m[i] * n[c * 3] + m[3 + i] * n[c * 3 + 1] + m[6 + i] * n[c * 3 + 2] + (c === 3 ? m[9 + i] : 0)); return r; };
+const T3 = (x, y, z) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z], S3 = (u, v) => [u, 0, 0, 0, v, 0, 0, 0, 1, 0, 0, 0], rad = (d) => (d * Math.PI) / 180;
+const R3 = (ax, d) => { const c = Math.cos(rad(d)), s = Math.sin(rad(d)); return ax === "z" ? [c, s, 0, -s, c, 0, 0, 0, 1, 0, 0, 0] : ax === "x" ? [1, 0, 0, 0, c, s, 0, -s, c, 0, 0, 0] : [c, 0, -s, 0, 1, 0, s, 0, c, 0, 0, 0]; };
+const chain = (...ms) => ms.reduce(mul3);
+function world(doc, L, t, depth = 0) {
+  const s = at(L, "scale", t), px = L.px ?? 0, py = L.py ?? 0;
+  const own = chain(T3(at(L, "x", t) + px, at(L, "y", t) + py, at(L, "z", t) ?? 0), R3("z", at(L, "rotation", t)), S3(s * (at(L, "sx", t) ?? 1), s * (at(L, "sy", t) ?? 1)), R3("x", at(L, "rx", t) ?? 0), R3("y", at(L, "ry", t) ?? 0), T3(-px, -py, 0));
   const P = L.parent && depth < 20 && doc.layers.find((p) => p.id === L.parent);
-  return P ? mul(matrix(doc, P, t, depth + 1), own) : own;
+  return P ? mul3(world(doc, P, t, depth + 1), own) : own;
+}
+const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden);
+function view(doc, L, t) { // the layer in the camera's view: the camera orbits about the point it looks at, which lands mid-canvas
+  const C = camera(doc), m = world(doc, L, t);
+  return !C ? m : chain(T3(doc.w / 2, doc.h / 2, at(C, "z", t) ?? 0), S3(at(C, "scale", t), at(C, "scale", t)), R3("z", -at(C, "rotation", t)), R3("x", -(at(C, "rx", t) ?? 0)), R3("y", -(at(C, "ry", t) ?? 0)), T3(-at(C, "x", t), -at(C, "y", t), 0), m);
+}
+export const perspective = (doc) => Math.round(1.5 * Math.max(doc.w, doc.h)); // the camera's distance (CSS perspective), px
+export function matrix(doc, L, t) {
+  const m = view(doc, L, t), D = perspective(doc), cx = doc.w / 2, cy = doc.h / 2, [X, Y, Z] = m.slice(9), q = Math.max(D - Z, 1), s = D / q;
+  const jx = ((X - cx) * s) / q, jy = ((Y - cy) * s) / q; // how its screen spot slides as it comes nearer
+  return [s * m[0] + jx * m[2], s * m[1] + jy * m[2], s * m[3] + jx * m[5], s * m[4] + jy * m[5], cx + (X - cx) * s, cy + (Y - cy) * s];
+}
+// True perspective (keystone) for a turned shape: its outline, moved in its own coordinates so that drawn with matrix() each point lands where perspective puts it.
+// Rects, ellipses and paths get it; text and images keep the flat approximation. Without depth turning it (no tilt), matrix() is already exact: the outline is null.
+export function outline(doc, L, t) {
+  const w = view(doc, L, t);
+  if (!["rect", "ellipse", "path"].includes(L.type) || Math.abs(w[2]) + Math.abs(w[5]) < 1e-6) return null;
+  const D = perspective(doc), cx = doc.w / 2, cy = doc.h / 2, inv = invert(matrix(doc, L, t)), f = (u, v) => {
+    const X = w[0] * u + w[3] * v + w[9], Y = w[1] * u + w[4] * v + w[10], s = D / Math.max(D - (w[2] * u + w[5] * v + w[11]), 1);
+    return apply(inv, cx + (X - cx) * s, cy + (Y - cy) * s);
+  };
+  return fromCmds(toCmds(L.type === "path" ? at(L, "d", t) : shapeD(L)).map((c) => { const o = [c[0]]; for (let k = 1; k < c.length; k += 2) o.push(...f(c[k], c[k + 1])); return o; }));
+}
+// What to draw, back to front: by the depth of each layer's top ancestor (so a character keeps its own stacking), then the list order; nothing behind the camera.
+export function order(doc, t) {
+  const D = perspective(doc), z = (L) => view(doc, L, t)[11], top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
+  return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && L.type !== "camera" && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
 }
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
 export function box(L, t, w = L.w, h = L.h) {
@@ -97,8 +129,7 @@ export function grad(L) {
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 export function frameSvg(doc, t) {
   let out = `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`;
-  doc.layers.forEach((L, i) => {
-    if (L.hidden) return;
+  order(doc, t).forEach((L, i) => {
     const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
     let defs = "", paint = L.fillType === "none" ? "none" : f;
     if (L.type !== "text" && (L.fillType === "linear" || L.fillType === "radial")) {
@@ -108,7 +139,8 @@ export function frameSvg(doc, t) {
     }
     if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
     const fa = `fill="${paint}"${sw}`;
-    out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${clamp(at(L, "opacity", t), 0, 1)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
+    const o = outline(doc, L, t);
+    out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${clamp(at(L, "opacity", t), 0, 1)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o ? `<path d="${o}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
       : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
       : L.type === "path" ? `<path d="${esc(at(L, "d", t))}" ${fa}/>`
       : L.type === "text" ? `<text font-family="Inter" font-weight="700" font-size="${L.size}" text-anchor="middle" dominant-baseline="central" fill="${L.fillType === "none" ? "none" : f}"${sw}>${esc(L.text)}</text>`
@@ -224,14 +256,15 @@ export function toCss(doc, name = "scene") {
   const r = (n) => +n.toFixed(2), D = doc.duration, cls = (L) => "os-" + String(L.id).replace(/[^\w-]/g, "-"), rules = [], frames = [];
   for (const L of doc.layers) {
     const groups = [
-      ["translate", ["x", "y"], (t) => `${r(at(L, "x", t) - at(L, "x", 0))}px ${r(at(L, "y", t) - at(L, "y", 0))}px`],
+      ["translate", ["x", "y", "z"], (t) => `${r(at(L, "x", t) - at(L, "x", 0))}px ${r(at(L, "y", t) - at(L, "y", 0))}px${L.keys.z?.length ? ` ${r(at(L, "z", t))}px` : ""}`],
       ["rotate", ["rotation"], (t) => `${r(at(L, "rotation", t))}deg`],
       ["scale", ["scale", "sx", "sy"], (t) => { const s = at(L, "scale", t); return `${r(s * (at(L, "sx", t) ?? 1))} ${r(s * (at(L, "sy", t) ?? 1))}`; }],
+      ["transform", ["rx", "ry"], (t) => `rotateX(${r(at(L, "rx", t))}deg) rotateY(${r(at(L, "ry", t))}deg)`],
       ["opacity", ["opacity"], (t) => r(at(L, "opacity", t))],
       [L.type === "text" ? "color" : L.type === "path" ? "fill" : "background-color", ["fill"], (t) => at(L, "fill", t)],
       ...(L.type === "path" ? [["d", ["d"], (t) => `path("${at(L, "d", t)}")`]] : []),
     ].filter(([, ps]) => ps.some((p) => L.keys[p]?.length));
-    if (!groups.length) continue;
+    if (!groups.length || L.type === "camera") continue;
     const anims = groups.map(([prop, ps, val]) => {
       const keys = ps.flatMap((p) => L.keys[p] ?? []), times = [...new Set([0, ...keys.map((k) => clamp(k.t, 0, D)), D])].sort((a, b) => a - b);
       const easeInto = (t) => keys.find((k) => Math.abs(k.t - t) < 1e-6)?.ease ?? "linear"; // the curve that arrives at t
@@ -242,7 +275,7 @@ export function toCss(doc, name = "scene") {
     rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")} */\n${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
   }
   if (!rules.length) return `/* ${name}: nothing is animated yet */`;
-  return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element. */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;
+  return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element.${doc.layers.some((L) => ["z", "rx", "ry"].some((p) => L[p] || L.keys[p]?.length)) ? ` For depth and tilt, give their container perspective: ${perspective(doc)}px and transform-style: preserve-3d (the camera isn't exported).` : ""} */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;
 }
 
 // ---- sculpting, like clay (the editor's sculpt brush and the agent's sculpt tool) ----

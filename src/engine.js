@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
@@ -22,7 +22,8 @@ const imgs = new Map(), textBox = new WeakMap(), dims = (L) => (L.type === "text
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 const lbox = (L, t) => box(L, t, ...dims(L)); // [x0, y0, x1, y1] in the layer's own coordinates
 function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's own coordinates
-  if (L.type === "path") return new Path2D(at(L, "d", t));
+  const o = outline(doc, L, t);
+  if (o || L.type === "path") return new Path2D(o ?? at(L, "d", t));
   const p = new Path2D();
   L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, Math.min(L.radius, Math.abs(L.w) / 2, Math.abs(L.h) / 2));
   return p;
@@ -30,8 +31,7 @@ function shape(L, t) { // rect, ellipse and path as one Path2D in the layer's ow
 function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, doc.h);
-  for (const L of doc.layers) {
-    if (L.hidden) continue;
+  for (const L of order(doc, t)) {
     g.save();
     const m = matrix(doc, L, t);
     g.transform(...m);
@@ -81,7 +81,7 @@ function paint() {
   if (pen) return drawPen();
   if (brush) return drawBrush();
   const L = cur();
-  if (!L || playing || L.hidden) return;
+  if (!L || playing || L.hidden || L.type === "camera") return;
   if (editing()) return drawPoints(L);
   const h = handles(L);
   g.setTransform(DPR, 0, 0, DPR, 0, 0), (g.globalAlpha = 1), (g.filter = "none");
@@ -136,6 +136,7 @@ function add(L) {
   snap(), (L.name = `${L.name[0].toUpperCase() + L.name.slice(1)} ${doc.layers.filter((l) => l.type === L.type).length + 1}`);
   doc.layers.push(L), (sel = L.id), (selKey = null), rebuild();
 }
+export const addCamera = () => { const C = doc.layers.find((L) => L.type === "camera"); C ? select(C.id) : add(layer("camera", { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 })); };
 export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a" }) })));
 export async function addImage(f) {
   if (!f) return;
@@ -169,12 +170,17 @@ export async function setRef(f) {
 const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
 const hc = document.createElement("canvas").getContext("2d");
 function hit(px, py) {
-  for (const L of [...doc.layers].reverse()) {
-    if (L.hidden) continue;
+  for (const L of order(doc, T).reverse()) {
     const [u, v] = apply(invert(matrix(doc, L, T)), px, py), [x0, y0, x1, y1] = lbox(L, T);
     if (L.type === "path" || L.type === "ellipse") { hc.lineWidth = Math.max(L.strokeWidth, 10); const p = shape(L, T); if ((L.fillType !== "none" && hc.isPointInPath(p, u, v)) || hc.isPointInStroke(p, u, v)) return L; }
     else if (u >= Math.min(x0, -4) && u <= Math.max(x1, 4) && v >= Math.min(y0, -4) && v <= Math.max(y1, 4)) return L;
   }
+}
+function moveFrame(L) { // how its x/y move it on the canvas (through its parent, its depth and the camera), so a drag follows the pointer
+  const k = { ...L.keys }, X = at(L, "x", T), Y = at(L, "y", T), o = (dx, dy) => matrix(doc, { ...L, keys: k, x: X + dx, y: Y + dy }, T).slice(4);
+  delete k.x, delete k.y;
+  const [a, b, c] = [o(0, 0), o(1, 0), o(0, 1)];
+  return [b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1], 0, 0];
 }
 let drag = null;
 const onDown = (e) => {
@@ -190,8 +196,8 @@ const onDown = (e) => {
   if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
   if (!drag) { const L = hit(px, py); select(L?.id ?? null); if (L) drag = { k: "move", L }; }
   if (!drag) return;
-  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0), P = doc.layers.find((p) => p.id === L.parent);
-  Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: P ? invert(matrix(doc, P, T)) : [1, 0, 0, 1, 0, 0], S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
+  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0);
+  Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: invert(moveFrame(L)), S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
   cv.setPointerCapture(e.pointerId);
 };
 const onMove = (e) => {
@@ -370,12 +376,13 @@ export const toggleHidden = (L) => (snap(), (L.hidden = !L.hidden), changed());
 export function remove(L) { snap(), doc.layers.splice(doc.layers.indexOf(L), 1); if (sel === L.id) sel = null; selKey = null, rebuild(); }
 
 // ---- inspector ----
-export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path"].includes(L.type), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
-  nonimage: (L) => L.type !== "image", shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
+export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera"].includes(L.type), drawn: (L) => L.type !== "camera", path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+  nonimage: (L) => !["image", "camera"].includes(L.type), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "text", "text"], ["size", "Font size", "number", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
-  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["rotation", "Rotation °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number"], ["sy", "Stretch Y", "number"], ["px", "Pivot X", "number"], ["py", "Pivot Y", "number"], ["opacity", "Opacity", "number"],
+  ["w", "Width", "number", "box"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
+  ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));

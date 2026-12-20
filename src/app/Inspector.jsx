@@ -7,8 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import * as E from "@/engine";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 
-const GROUPS = [["Layer", ["name", "parent", "text", "size", "d"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
-const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy"]); // short numbers sit two to a row
+const GROUPS = [["Layer", ["name", "parent", "text", "size", "d"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur"]]];
+const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry"]); // short numbers sit two to a row
 const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
 const FILLS = { solid: "Solid", linear: "Linear gradient", radial: "Radial gradient", none: "None (outline only)" };
 const NONE = "__none";
