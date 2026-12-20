@@ -101,3 +101,41 @@ export function simulate(doc, id, kind, o = {}) {
   }
   throw new Error(`No simulation "${kind}". Kinds: ${Object.keys(SIMS).join(", ")}`);
 }
+
+// Two-bone IK (an arm or a leg): turn the upper bone and the lower bone, and only turn them, so the lower bone's tip (the hand) reaches a target:
+// a point on the canvas, or a point on another layer (a prop it holds, followed as that layer moves). Bone lengths never change, so a limb can't
+// stretch or pinch; the elbow keeps bending to the same side (or `bend`), within `elbow` [min, max] degrees of the lower bone's own rotation if given.
+// Bakes rotation keys over [from, to]; returns { reached, short } (short: the times the target was out of reach, the arm pointing straight at it).
+// upper: the shoulder layer (pivot at the shoulder); lower: attached to it (pivot at the elbow); tip: the hand in the lower layer's own coordinates.
+export function reach(doc, o) {
+  const find = (id) => doc.layers.find((x) => x.id === id) ?? (() => { throw new Error(`No layer "${id}"`); })();
+  const U = find(o.upper), Lo = find(o.lower), P = o.target?.layer ? find(o.target.layer) : null;
+  if (Lo.parent !== U.id) throw new Error(`${Lo.name} has to be attached to ${U.name} (the lower bone to the upper)`);
+  const t0 = clamp(o.from ?? 0, 0, doc.duration), t1 = clamp(o.to ?? doc.duration, t0, doc.duration), ts = times(t0, t1);
+  const w = structuredClone(doc), wU = w.layers.find((x) => x.id === U.id), wL = w.layers.find((x) => x.id === Lo.id);
+  const tip = o.tip ?? (() => { const [x0, y0, x1, y1] = box(Lo, 0), p = [Lo.px ?? 0, Lo.py ?? 0]; return [[(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2]].sort((a, b) => Math.hypot(b[0] - p[0], b[1] - p[1]) - Math.hypot(a[0] - p[0], a[1] - p[1]))[0]; })();
+  const pt = (L, t, u, v) => { const m = matrix(w, L, t); return [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]]; };
+  const ang = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]), deg = (r) => (r * 180) / Math.PI, wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
+  const su = [], sl = [], short = [];
+  let side = o.bend === "cw" ? 1 : o.bend === "ccw" ? -1 : 0, pu = null, pl = null;
+  for (const t of ts) {
+    const ru = at(U, "rotation", t), rl = at(Lo, "rotation", t);
+    Object.assign(wU, { rotation: ru, keys: { ...wU.keys, rotation: [] } }), Object.assign(wL, { rotation: rl, keys: { ...wL.keys, rotation: [] } });
+    const S = pt(wU, t, U.px ?? 0, U.py ?? 0), E = pt(wL, t, Lo.px ?? 0, Lo.py ?? 0), H = pt(wL, t, ...tip);
+    const T = P ? pt(w.layers.find((x) => x.id === P.id), t, ...(o.target.point ?? [0, 0])) : [o.target.x, o.target.y];
+    const l1 = Math.hypot(E[0] - S[0], E[1] - S[1]), l2 = Math.hypot(H[0] - E[0], H[1] - E[1]), D = Math.hypot(T[0] - S[0], T[1] - S[1]);
+    if (!side) side = Math.sign((E[0] - S[0]) * (H[1] - E[1]) - (E[1] - S[1]) * (H[0] - E[0])) || 1; // the way the elbow bends now
+    if (D > l1 + l2 - 0.01 || D < Math.abs(l1 - l2) + 0.01) short.push(+t.toFixed(2));
+    const d = clamp(D, Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.01), a = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1));
+    const th1 = ang(S, T) - side * a, E2 = [S[0] + l1 * Math.cos(th1), S[1] + l1 * Math.sin(th1)], th2 = ang(E2, T);
+    const flip = Math.sign(matrix(w, wU, t)[0] * matrix(w, wU, t)[3] - matrix(w, wU, t)[1] * matrix(w, wU, t)[2]) || 1; // a mirrored limb turns the other way
+    const d1 = wrap(deg(th1 - ang(S, E))), d2 = wrap(deg(th2 - (ang(E, H) + th1 - ang(S, E))));
+    let nu = ru + flip * d1, nl = rl + flip * d2;
+    if (o.elbow) nl = clamp(nl, Math.min(...o.elbow), Math.max(...o.elbow));
+    if (pu !== null) (nu = pu + wrap(nu - pu)), (nl = pl + wrap(nl - pl)); // no spins through 360
+    su.push([t, (pu = nu)]), sl.push([t, (pl = nl)]);
+  }
+  const put = (L, s) => { const keep = (L.keys.rotation ?? []).filter((k) => k.t < t0 - 1e-6 || k.t > t1 + 1e-6); L.keys.rotation = [...keep, ...bake(s, TOL.rotation)].sort((a, b) => a.t - b.t); };
+  put(U, su), put(Lo, sl);
+  return { reached: short.length === 0, short: short.length ? [short[0], short[short.length - 1]] : null, tip };
+}

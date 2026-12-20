@@ -5,7 +5,7 @@ import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, cl
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
-import { SIMS, simulate } from "../physics.js";
+import { SIMS, simulate, reach } from "../physics.js";
 import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
@@ -490,6 +490,14 @@ const TOOLS = [
       const sum = Object.entries(out).filter(([, v]) => v.length).map(([k, v]) => `${v.length} ${k}`).join(", ");
       const cap = (v) => (v.length > 10 ? [...v.slice(0, 10), `…and ${v.length - 10} more`] : v); // a whole entrance that restarts at the seam is one finding, not forty
       return text({ verdict: sum ? `Found: ${sum}. Cut-off parts are fine if they're meant to slide in or out of frame (or scroll); a seam jump is fine for a one-shot entrance (set loop false).` : "Clean: no seam jumps, pops, cut-off parts or too-fast moves.", ...Object.fromEntries(Object.entries(out).map(([k, v]) => [k, cap(v)])) });
+    } },
+  { name: "reach", description: "Two-bone IK for an arm or a leg: turns only the upper and lower bone (fixed lengths: no stretching or pinching) so the hand reaches a target, baked into rotation keys over from-to (default the whole loop). target: {layer, point?} follows a prop or another part as it moves (point: on it, in its own coordinates; default its centre), or {x, y} on the canvas. The lower bone must be attached to the upper, each pivot at its joint (shoulder, elbow). bend cw|ccw picks the elbow's side (default: as it bends now); elbow [min, max] limits the lower bone's rotation; tip [x, y] is the hand in the lower bone's coordinates (default its far end). Says when the target was out of reach (the arm then points straight at it). To keep a prop in the hand afterwards, attach the prop to the lower bone.",
+    inputSchema: obj({ scene: SCENE, upper: { type: "string" }, lower: { type: "string" }, target: { type: "object", properties: { layer: { type: "string" }, point: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, x: { type: "number" }, y: { type: "number" } } }, from: { type: "number" }, to: { type: "number" }, bend: { type: "string", enum: ["cw", "ccw"] }, elbow: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, tip: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 } }, ["upper", "lower", "target"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
+      if (!a.target?.layer && !(Number.isFinite(a.target?.x) && Number.isFinite(a.target?.y))) throw new Error("target: {layer} or {x, y}");
+      const r = reach(d, a);
+      return brief(row, await save(env, row, d), { reach: r.reached ? "The hand reaches the target throughout." : `Out of reach from ${r.short[0]}s to ${r.short[1]}s: the arm points straight at it there. Move the target closer or the shoulder.`, tip: r.tip });
     } },
   { name: "export_svg", description: "Production export: the scene as one animated SVG that plays exactly what the editor draws (nested layers, cameras, 3D, clips, path morphs, easing; sampled at fps), plus a static fallback (its frame at poster time). Returns two download links (valid an hour) and an embed snippet. transparent: no background; id: a prefix for every id inside (two embeds on a page never clash). Text is outlines, so no fonts are needed.",
     inputSchema: obj({ scene: SCENE, fps: { type: "number", description: "samples per second, 6-60 (default 30)" }, transparent: { type: "boolean" }, id: { type: "string", description: "id prefix, letters and digits (default os)" }, poster: { type: "number", description: "the static fallback's time in s (default 0)" } }), annotations: RO,
