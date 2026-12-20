@@ -210,29 +210,81 @@ export function grad(L) {
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 // The shapes with Clip content above a layer: what crops it (outermost last)
 export function clippers(doc, L) { const out = []; for (let A = parentOf(doc, L), n = 0; A && n < 20; A = parentOf(doc, A), n++) if (A.clip) out.push(A); return out; }
-export function frameSvg(doc, t) {
-  doc = expand(doc);
-  let out = `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`;
-  order(doc, t).forEach((L, i) => {
-    const cl = clippers(doc, L).map((A, j) => `<clipPath id="k${i}_${j}"><path transform="matrix(${matrix(doc, A, t).join(" ")})" d="${outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A))}"/></clipPath>`);
-    if (cl.length) out += `<defs>${cl.join("")}</defs>` + cl.map((_, j) => `<g clip-path="url(#k${i}_${j})">`).join("");
-    const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
-    let defs = "", paint = L.fillType === "none" ? "none" : f;
-    if (L.type !== "text" && (L.fillType === "linear" || L.fillType === "radial")) {
-      const G = grad(L), stops = `<stop offset="0" stop-color="${f}"/><stop offset="1" stop-color="${L.fill2}"/>`;
-      defs += L.fillType === "linear" ? `<linearGradient id="p${i}" x1="${G.x1}" y1="${G.y1}" x2="${G.x2}" y2="${G.y2}">${stops}</linearGradient>` : `<radialGradient id="p${i}" cx="${G.cx}" cy="${G.cy}" r="${G.r}">${stops}</radialGradient>`;
-      paint = `url(#p${i})`;
-    }
-    if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
-    const fa = `fill="${paint}"${sw}`;
-    const o = outline(doc, L, t);
-    out += `<g transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o ? `<path d="${o}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
-      : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
-      : L.type === "path" ? `<path d="${esc(at(L, "d", t))}" ${fa}/>`
-      : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
-      : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>" + "</g>".repeat(cl.length);
-  });
+// One layer as SVG at time t (i: its index, for the ids of its gradient, blur and clips; sid: an id for its shape, to animate it)
+function layerSvg(doc, L, t, i, sid) {
+  const cl = clippers(doc, L).map((A, j) => `<clipPath id="k${i}_${j}"><path id="k${i}_${j}p" transform="matrix(${matrix(doc, A, t).join(" ")})" d="${clipD(doc, A, t)}"/></clipPath>`);
+  let out = cl.length ? `<defs>${cl.join("")}</defs>` + cl.map((_, j) => `<g clip-path="url(#k${i}_${j})">`).join("") : "";
+  const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
+  let defs = "", paint = L.fillType === "none" ? "none" : f;
+  if (L.type !== "text" && (L.fillType === "linear" || L.fillType === "radial")) {
+    const G = grad(L), stops = `<stop offset="0" stop-color="${f}"/><stop offset="1" stop-color="${L.fill2}"/>`;
+    defs += L.fillType === "linear" ? `<linearGradient id="p${i}" x1="${G.x1}" y1="${G.y1}" x2="${G.x2}" y2="${G.y2}">${stops}</linearGradient>` : `<radialGradient id="p${i}" cx="${G.cx}" cy="${G.cy}" r="${G.r}">${stops}</radialGradient>`;
+    paint = `url(#p${i})`;
+  }
+  if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
+  const fa = `fill="${paint}"${sw}`, o = outline(doc, L, t), id = sid ? ` id="${sid}"` : "";
+  out += `<g${sid ? ` id="g${i}"` : ""} transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o || (sid && ["rect", "ellipse"].includes(L.type)) ? `<path${id} d="${o ?? shapeD(L)}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
+    : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
+    : L.type === "path" ? `<path${id} d="${esc(at(L, "d", t))}" ${fa}/>`
+    : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
+    : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>" + "</g>".repeat(cl.length);
   return out;
+}
+const clipD = (doc, A, t) => outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A));
+const shapeAt = (doc, L, t) => outline(doc, L, t) ?? (L.type === "path" ? at(L, "d", t) : ["rect", "ellipse"].includes(L.type) ? shapeD(L) : null);
+// A frame as SVG (the MCP renders it to PNG for the agent; exports use it too). Text is outlines, so no fonts are needed to view it.
+export function frameSvg(doc, t, bg = true) {
+  doc = expand(doc);
+  let out = bg ? `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>` : "";
+  order(doc, t).forEach((L, i) => (out += layerSvg(doc, L, t, i)));
+  return out;
+}
+// Ids made unique to one embed (two animations on a page don't share a gradient or a clip)
+const prefixIds = (svg, P) => svg.replace(/ id="/g, ` id="${P}-`).replace(/url\(#/g, `url(#${P}-`).replace(/href="#/g, `href="#${P}-`);
+const wrap = (doc, body, extra = "") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.w} ${doc.h}" width="${doc.w}" height="${doc.h}"${extra}>${body}</svg>`;
+export const staticSvg = (doc, t = 0, { transparent = false, id = "os" } = {}) => wrap(doc, prefixIds(frameSvg(doc, t, !transparent), id));
+
+// The animation as one self-contained SVG that plays exactly what the editor draws: every visible layer sampled at fps (nested layers, cameras, 3D, clips,
+// path morphs and easing all baked in), transforms, opacity and colours as CSS @keyframes, changing shapes as SMIL <animate>. Ids carry a prefix.
+// Without motion (prefers-reduced-motion, or SMIL/CSS off) it shows its first frame. Returns { svg, bytes, layers, fps }.
+export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } = {}) {
+  const doc = expand(doc0), dur = doc.duration, n = Math.max(1, Math.round(dur * fps)), ts = [...Array(n + 1).keys()].map((k) => Math.min(dur, k / fps));
+  const seen = new Map(), drawn = ts.map((t) => new Set(order(doc, t))); // every layer drawn at any sample, in the order first drawn
+  for (const o of drawn) for (const L of o) if (!seen.has(L.id)) seen.set(L.id, L);
+  const list = [...seen.values()], pct = (k) => `${+((100 * k) / n).toFixed(3)}%`, r = (v) => +(+v).toFixed(3);
+  let css = "", body = transparent ? "" : `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`, smil = "";
+  const run = doc.loop ? "infinite" : "1 forwards", rep = doc.loop ? "indefinite" : "1";
+  // keep a frame only where a value starts or stops changing
+  const keep = (vals) => vals.map((v, k) => k === 0 || k === n || v !== vals[k - 1] || v !== vals[k + 1]);
+  const animD = (target, ds) => {
+    if (ds.every((d) => d === ds[0])) return;
+    const shape = (d) => String(d).replace(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, "#"), same = ds.every((d) => shape(d) === shape(ds[0])), k = keep(ds);
+    const idx = ds.map((_, j) => j).filter((j) => k[j]);
+    smil += `<animate href="#${target}" attributeName="d" dur="${dur}s" repeatCount="${rep}" fill="freeze" calcMode="${same ? "linear" : "discrete"}" keyTimes="${idx.map((j) => r(j / n)).join(";")}" values="${idx.map((j) => esc(ds[j])).join(";")}"/>`;
+  };
+  list.forEach((L, i) => {
+    const on = drawn.map((o) => o.has(L)), cl = clippers(doc, L);
+    body += layerSvg(doc, L, 0, i, `s${i}`);
+    const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t));
+    const vary = [M, O, F].map((a) => a.some((v) => v !== a[0]));
+    if (vary.some(Boolean) || !on[0]) {
+      const k = keep(ts.map((_, j) => `${M[j]}|${O[j]}|${F[j]}`));
+      css += `@keyframes ${id}-a${i}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vary[0] ? `transform:${M[j]};` : ""}${vary[1] || !on[0] ? `opacity:${O[j]};` : ""}${vary[2] ? `fill:${F[j]};` : ""}}` : "").join("")}}`;
+      css += `#${id}-g${i}{transform-origin:0 0;animation:${id}-a${i} ${dur}s linear ${run}}`;
+      if (vary[2]) css += `#${id}-g${i} *{fill:inherit}`;
+    }
+    const S = shapeAt(doc, L, 0) !== null && ts.map((t) => shapeAt(doc, L, t));
+    if (S) animD(`s${i}`, S);
+    cl.forEach((A, j) => {
+      const CM = ts.map((t) => `matrix(${matrix(doc, A, t).map(r).join(",")})`);
+      if (CM.some((v) => v !== CM[0])) { const k = keep(CM); css += `@keyframes ${id}-c${i}_${j}{${CM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-k${i}_${j}p{transform-origin:0 0;animation:${id}-c${i}_${j} ${dur}s linear ${run}}`; }
+      animD(`k${i}_${j}p`, ts.map((t) => clipD(doc, A, t)));
+    });
+    if (!on[0]) body = body.replace(`<g id="g${i}" `, `<g id="g${i}" opacity="0" `);
+  });
+  css += `@media (prefers-reduced-motion:reduce){[id^="${id}-"]{animation:none!important}}`;
+  const svg = wrap(doc, `<style>${css}</style>` + prefixIds(body + smil, id), ` role="img"`);
+  return { svg, bytes: svg.length, layers: list.length, fps };
 }
 
 // The Supabase project behind sign-in and saved scenes (the publishable key is public by design; RLS guards the data).

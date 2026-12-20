@@ -1,11 +1,12 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
+import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import wasm from "./_lib/resvg.wasm";
@@ -423,6 +424,15 @@ const TOOLS = [
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const L of d.layers) for (const p in L.keys) (L[p] = L.keys[p][0].value), delete L.keys[p];
       return brief(row, await save(env, row, d));
+    } },
+  { name: "export_svg", description: "Production export: the scene as one animated SVG that plays exactly what the editor draws (nested layers, cameras, 3D, clips, path morphs, easing; sampled at fps), plus a static fallback (its frame at poster time). Returns two download links (valid an hour) and an embed snippet. transparent: no background; id: a prefix for every id inside (two embeds on a page never clash). Text is outlines, so no fonts are needed.",
+    inputSchema: obj({ scene: SCENE, fps: { type: "number", description: "samples per second, 6-60 (default 30)" }, transparent: { type: "boolean" }, id: { type: "string", description: "id prefix, letters and digits (default os)" }, poster: { type: "number", description: "the static fallback's time in s (default 0)" } }), annotations: RO,
+    run: async (a, { env, uid, origin }) => {
+      const row = await load(env, uid, a.scene), base = { s: row.id, ...(a.fps && { fps: String(a.fps) }), ...(a.transparent && { transparent: "1" }), ...(a.id && { id: String(a.id) }) };
+      await loadFonts(expand(row.doc), getFont);
+      const { bytes, layers, fps } = animatedSvg(row.doc, { fps: a.fps ?? 30, transparent: !!a.transparent, id: a.id || "os" });
+      const anim = await signedUrl(env.SUPABASE_SECRET_KEY, origin, "/export", { ...base, k: "anim" }), still = await signedUrl(env.SUPABASE_SECRET_KEY, origin, "/export", { ...base, k: "static", t: String(a.poster ?? 0) });
+      return text(`Animated SVG (${Math.round(bytes / 1024)} KB, ${layers} layers at ${fps} fps, ${row.doc.w}×${row.doc.h}): ${anim}\nStatic fallback: ${still}\nLinks work for an hour. Embed (the static file shows to people who turn off motion):\n<picture><source srcset="${row.name.replace(/[^\w-]+/g, "-")}-static.svg" media="(prefers-reduced-motion: reduce)"><img src="${row.name.replace(/[^\w-]+/g, "-")}.svg" width="${row.doc.w}" height="${row.doc.h}" alt="…"></picture>`);
     } },
   { name: "export_css", description: "The scene's motion as CSS (@keyframes and animation per layer, with each segment's easing), for the user to build it with: give it to them in a code block.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => { const row = await load(env, uid, a.scene); return text(toCss(row.doc, row.name)); } },

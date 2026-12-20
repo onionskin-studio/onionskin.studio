@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -704,6 +704,13 @@ export const exportCss = async () => { // the motion as CSS @keyframes, to build
   const name = scenes.find((r) => r.id === sceneId)?.name ?? "scene", css = toCss(doc, name);
   download(new Blob([css], { type: "text/css" }), "onionskin.css");
   await navigator.clipboard?.writeText(css).then(() => toast("CSS downloaded and copied"), () => {});
+};
+export const exportAnimatedSvg = async () => { // the animation as one SVG that plays what the editor draws, and its static fallback (the first frame)
+  await fontsLoaded();
+  const name = (scenes.find((r) => r.id === sceneId)?.name ?? "onionskin").replace(/[^\w-]+/g, "-").slice(0, 60), a = animatedSvg(doc, { id: "os" });
+  download(new Blob([a.svg], { type: "image/svg+xml" }), `${name}.svg`);
+  setTimeout(() => download(new Blob([staticSvg(doc, 0, { id: "os" })], { type: "image/svg+xml" }), `${name}-static.svg`), 400);
+  toast(`Animated SVG (${Math.round(a.bytes / 1024)} KB) and its static fallback downloaded`);
 };
 export const exportSvg = async () => { // the frame at the playhead, as vector
   await fontsLoaded();

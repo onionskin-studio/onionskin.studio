@@ -102,6 +102,7 @@ export function Toolbar({ s }) {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => run("Making GIF…", E.exportGif)}>Animated GIF</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => run("Recording video…", E.exportVideo)}>Video (MP4 or WebM)</DropdownMenuItem>
+                <DropdownMenuItem onSelect={E.exportAnimatedSvg}>Animated SVG + static fallback</DropdownMenuItem>
                 <DropdownMenuItem onSelect={E.exportSvg}>This frame as SVG</DropdownMenuItem>
                 <DropdownMenuItem onSelect={E.exportCss}>CSS code (@keyframes)</DropdownMenuItem>
               </DropdownMenuContent>
