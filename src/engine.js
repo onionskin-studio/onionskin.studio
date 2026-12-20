@@ -750,7 +750,7 @@ async function cloudSave() { // the user's edit: saved, and the agent's critique
   const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
   if (error) return (savedJSON = ""), toast("Couldn't save: " + error.message);
   const m = mainsOf(doc), here = sceneId;
-  for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && doc.components?.[L.component]) m[L.component] ??= doc.components[L.component]; // what a main holds copies of travels with it
+  for (let n = 0, more = true; more && n < 5; n++) { more = false; for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && doc.components?.[L.component] && !m[L.component]) (m[L.component] = doc.components[L.component]), (more = true); } // what a main holds copies of (and what those hold) travels with it
   const mj = JSON.stringify(m);
   if (mj === mainsJSON || !Object.keys(m).length) return;
   mainsJSON = mj;

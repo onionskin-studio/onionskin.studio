@@ -73,7 +73,7 @@ async function load(env, uid, id) {
 async function save(env, row, doc) { // the database keeps the doc before as an undo step (supabase/migrations/0005), so the history never travels through here
   const d = clean(doc), m = mainsOf(d);
   if (Object.keys(m).length) d.components = { ...d.components, ...m };
-  for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && d.components?.[L.component]) m[L.component] ??= d.components[L.component]; // what a main holds copies of travels with it // a main's edit reaches its copies here, and below on the file's other pages
+  for (let n = 0, more = true; more && n < 5; n++) { more = false; for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && d.components?.[L.component] && !m[L.component]) (m[L.component] = d.components[L.component]), (more = true); } // what a main holds copies of (and what those hold) travels with it // a main's edit reaches its copies here, and below on the file's other pages
   if (JSON.stringify(d) === JSON.stringify(row.doc)) throw new Error("That changes nothing in the scene");
   await db(env, "rpc/scene_save", { method: "POST", body: JSON.stringify({ sid: row.id, uid: row.user_id, new_doc: d }) });
   if (Object.keys(m).length && JSON.stringify(m) !== JSON.stringify(mainsOf(clean(row.doc) ?? { layers: [] })) && row.file_id)
