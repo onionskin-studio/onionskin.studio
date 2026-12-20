@@ -749,7 +749,9 @@ async function cloudSave() { // the user's edit: saved, and the agent's critique
   savedJSON = j;
   const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
   if (error) return (savedJSON = ""), toast("Couldn't save: " + error.message);
-  const m = mainsOf(doc), mj = JSON.stringify(m), here = sceneId;
+  const m = mainsOf(doc), here = sceneId;
+  for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && doc.components?.[L.component]) m[L.component] ??= doc.components[L.component]; // what a main holds copies of travels with it
+  const mj = JSON.stringify(m);
   if (mj === mainsJSON || !Object.keys(m).length) return;
   mainsJSON = mj;
   for (const r of scenes.filter((x) => x.file_id === fileOf(here)?.id && x.id !== here)) { // the file's other frames get the changed components

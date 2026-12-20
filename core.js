@@ -103,18 +103,18 @@ export function mainsOf(doc) {
   return out;
 }
 // The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
-export function expand(doc) {
-  if (!doc.layers.some((L) => L.type === "instance")) return doc;
+export function expand(doc, depth = 0) {
+  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return doc;
   const layers = [];
   for (const I of doc.layers) {
-    layers.push(I);
-    const C = I.type === "instance" && doc.components?.[I.component];
+    layers.push(I.type === "instance" ? { ...I, done: true } : I);
+    const C = I.type === "instance" && !I.done && doc.components?.[I.component];
     if (!C) continue;
     const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
     for (const c of C.layers) layers.push({ ...c, ...o[c.id], id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
       keys: dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, ks.map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
   }
-  return { ...doc, layers };
+  return expand({ ...doc, layers }, depth + 1); // a component can hold copies of others (a logo in a nav): unpack those too
 }
 
 // Where a layer (with everything attached to it, through groups and instances) is on the canvas, over the given times: [x0, y0, x1, y1], padded, within the canvas.
