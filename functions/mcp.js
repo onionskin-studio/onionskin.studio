@@ -213,11 +213,30 @@ const TOOLS = [
       if (a.name) await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ name: String(a.name).slice(0, 80) }) });
       return text({ scene: view({ ...row, name: a.name || row.name }, JSON.stringify(clean(d)) === JSON.stringify(row.doc) ? d : await save(env, row, d)) });
     } },
-  { name: "critique", description: "Score the animation you just watched with render_frames (1-10 each), from a new angle each round. Returns what to do next. Refused if nothing changed since your last round.",
+  { name: "critique_design", description: "Before any motion: score the drawing you just looked at in a large still (render_frames with times [0], large) from 1 to 10, as a character designer would, and get what to do next. Refused if nothing changed since your last round. "
+    + "What to judge: proportions (pick one style and keep it: chibi head about 1/2 of the height, cartoon about 1/3, realistic about 1/7; eyes near the head's midline, ears between brow and nose line, elbows at the waist, wrists at the hips, hands about face size, feet a bit longer than hands); "
+    + "anatomy (limbs taper and bend only at joints, the neck tucks behind the jaw, shoulders wider than the neck, nothing floats or leaves gaps, left and right match); "
+    + "shape (big, medium and small parts rather than same-size ones, circles for friendly, squares for sturdy, triangles for dynamic, no tangents where edges just touch, a silhouette that reads filled in black); "
+    + "color (3-4 hues plus one accent, value contrast against the background, light from one direction); appeal (simple, intentional, fewer better shapes over many fussy ones).",
+    inputSchema: obj({ scene: SCENE, proportion: { type: "integer", minimum: 1, maximum: 10 }, anatomy: { type: "integer", minimum: 1, maximum: 10 }, shape: { type: "integer", minimum: 1, maximum: 10 }, color: { type: "integer", minimum: 1, maximum: 10 }, appeal: { type: "integer", minimum: 1, maximum: 10 },
+      notes: { type: "string", description: "what looks wrong, part by part, and the fixes you'll make" } }, ["proportion", "anatomy", "shape", "color", "appeal", "notes"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), c = row.crit?.design?.rounds ? row.crit.design : { rounds: [] }, keys = ["proportion", "anatomy", "shape", "color", "appeal"];
+      const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc))));
+      const scores = keys.map((k) => clamp(Math.round(+a[k] || 1), 1, 10)), low = Math.min(...scores), n = c.rounds.length + 1;
+      if (c.rounds.length && c.hash === hash) throw new Error(`Nothing has changed since design round ${c.rounds.length}. Make the fixes you named, look at a large still, then critique_design again.`);
+      c.rounds.push({ n, scores, notes: String(a.notes).slice(0, 1000) }), (c.hash = hash);
+      await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ crit: { ...row.crit, design: c } }) });
+      const next = low >= 8 ? "Every score is 8+: the design holds. Now animate it as a rig, then critique the motion."
+        : low >= 5 ? "Fix every score under 8 on the drawing itself (edit_path to reshape, edit_layer for size, position and color, add_layers or remove_layer for parts you made), look at a large still, then critique_design again. No motion yet."
+        : "Under 5: redraw the weak parts from simple shapes (remove only layers you made; ask before touching the user's), look at a large still, then critique_design again. No motion yet.";
+      return text({ round: n, scores: Object.fromEntries(keys.map((k, i) => [k, scores[i]])), next });
+    } },
+  { name: "critique", description: "Score the motion you just watched with render_frames (1-10 each), once the drawing has passed critique_design, from a new angle each round. Returns what to do next. Refused if nothing changed since your last round.",
     inputSchema: obj({ scene: SCENE, timing: { type: "integer", minimum: 1, maximum: 10 }, easing: { type: "integer", minimum: 1, maximum: 10 }, staging: { type: "integer", minimum: 1, maximum: 10 }, clarity: { type: "integer", minimum: 1, maximum: 10 },
       angle: { type: "string", description: "this round's lens, e.g. 'weight and gravity', 'the first half second', 'silhouette and readability'" }, notes: { type: "string", description: "what fails and the fixes you'll make" } }, ["timing", "easing", "staging", "clarity", "angle", "notes"]),
     run: async (a, { env, uid }) => {
-      const row = await load(env, uid, a.scene), c = row.crit?.rounds ? row.crit : { rounds: [] };
+      const row = await load(env, uid, a.scene), c = row.crit?.rounds ? row.crit : { ...row.crit, rounds: [] };
       const hash = hex(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(JSON.stringify(row.doc))));
       const scores = ["timing", "easing", "staging", "clarity"].map((k) => clamp(Math.round(+a[k] || 1), 1, 10)), avg = scores.reduce((x, y) => x + y) / 4, n = c.rounds.length + 1;
       if (c.rounds.length && c.hash === hash) throw new Error(`Nothing has changed since round ${c.rounds.length}. Make the fixes you named, watch with render_frames, then critique again; or stop and report if you're done.`);
