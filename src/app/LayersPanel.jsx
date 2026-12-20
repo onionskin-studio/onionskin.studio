@@ -28,7 +28,7 @@ const Section = ({ id, title, add, addLabel, children }) => (
 // A component's little preview in the list: still, and playing its motion while hovered.
 function Thumb({ cid, c }) {
   const [on, setOn] = useState(false), t = useClock(on);
-  return <span onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className="ml-1 grid size-6 shrink-0 place-items-center overflow-hidden rounded border bg-white"><Preview cid={cid} c={c} t={on ? t : 0.6} className="max-h-full max-w-full" /></span>;
+  return <span onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className="ml-1 grid size-6 shrink-0 place-items-center overflow-hidden rounded border bg-white"><Preview cid={cid} c={c} t={on ? t : -1} className="max-h-full max-w-full" /></span>;
 }
 
 export function LayersPanel({ s }) {
@@ -47,9 +47,10 @@ export function LayersPanel({ s }) {
       </>}
       {page && <nav aria-labelledby="comps-h" className="shrink-0 border-b pb-1.5">{/* the file's components, ones from libraries, and publishing this file as one */}
         <h2 id="comps-h" className="flex h-9 items-center justify-between pl-3 pr-1.5 text-xs font-medium text-muted-foreground">Components
-          <Button variant="ghost" size="icon-xs" aria-label="Open the components catalog" title="Catalog: every component, playing" onClick={() => E.openCatalog()} className="ml-auto"><LayoutGrid /></Button>
+          <span className="flex items-center gap-0.5">
+          <Button variant="ghost" size="icon-xs" aria-label="Open the components catalog" title="Catalog: every component, playing" onClick={() => E.openCatalog()}><LayoutGrid /></Button>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries" className="ml-auto"><Library /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries" title="Libraries"><Library /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
               <DropdownMenuItem onSelect={E.publishLibrary}><Upload /> Publish this file as a library</DropdownMenuItem>
               {s.libs.filter((l) => l.id !== E.fileOf(s.sceneId)?.id).map((l) => <div key={l.id}>
@@ -60,6 +61,7 @@ export function LayersPanel({ s }) {
               {!s.libs.some((l) => l.id !== E.fileOf(s.sceneId)?.id) && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">No other file is published as a library yet.</DropdownMenuLabel>}
             </DropdownMenuContent>
           </DropdownMenu>
+          </span>
         </h2>
         {E.libUpdates().length > 0 && <button type="button" onClick={E.updateFromLibraries} className="mx-1.5 mb-1 flex w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-left text-xs text-primary hover:bg-primary/15"><RefreshCw className="size-3" /> Library updates: {E.libUpdates().length}. Update</button>}
         <ul className="max-h-32 overflow-y-auto px-1.5">
