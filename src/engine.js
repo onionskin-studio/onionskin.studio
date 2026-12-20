@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -32,7 +32,7 @@ const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (p
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 const lbox = (L, t) => (L.type === "group" || L.type === "instance" ? kidsBox(L, t) : box(L, t, ...dims(L))); // [x0, y0, x1, y1] in the layer's own coordinates
 function kidsBox(G, t) { // a group's or instance's box: around everything inside it, in its own coordinates
-  const D = expand(doc), inv = invert(matrix(D, G, t)), xs = [], ys = [];
+  const D = expand(ED()), inv = invert(matrix(D, G, t)), xs = [], ys = [];
   for (const K of D.layers) if (K !== G && !["group", "instance", "camera"].includes(K.type) && !K.hidden && within(K, G.id, D)) {
     const m = matrix(D, K, t), [a, b, c, d] = box(K, t, ...dims(K));
     for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(inv, ...apply(m, u, v)); xs.push(x), ys.push(y); }
@@ -46,10 +46,14 @@ function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the l
   L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, Math.min(L.radius, Math.abs(L.w) / 2, Math.abs(L.h) / 2));
   return p;
 }
+// A scrolling frame (ch: its page's height) shows the whole page while you edit it, the screen (through its Scroll camera) while it plays and in exports
+export const pageView = () => !playing && doc.ch > doc.h;
+export const viewH = () => (pageView() ? doc.ch : doc.h);
+const ED = () => (pageView() ? { ...doc, flat: true } : doc);
 function draw(g, t, s = 1, ghost) {
   g.setTransform(s, 0, 0, s, 0, 0);
-  if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, doc.h);
-  const D = expand(doc); // instances drawn as their component's layers
+  const D = expand(g.canvas === cv ? ED() : doc); // instances drawn as their component's layers
+  if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h); // instances drawn as their component's layers
   for (const L of order(D, t)) {
     g.save();
     const m = matrix(D, L, t);
@@ -86,7 +90,7 @@ export const view = () => ({ zoom, pan });
 // The board: the page's frames laid out in scene px ("world"), seen at zoom, shifted by pan (screen px from the board's top-left).
 let boardEl = null;
 export const attachBoard = (el) => (boardEl = el);
-const setView = (z, p) => { (zoom = clamp(z, 0.05, 16)), (pan = p), (RES = clamp(DPR * zoom, 0.25, 4096 / Math.max(doc.w, doc.h))), paint(), notify(); };
+const setView = (z, p) => { (zoom = clamp(z, 0.05, 16)), (pan = p), (RES = clamp(DPR * zoom, 0.25, 4096 / Math.max(doc.w, viewH()))), paint(), notify(); };
 export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the middle)
   const box = boardEl?.getBoundingClientRect(), nz = clamp(z, 0.05, 16);
   if (!box) return;
@@ -95,7 +99,7 @@ export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the
 }
 export const panBy = (dx, dy) => ((pan = [pan[0] - dx, pan[1] - dy]), notify());
 function fitBox(x0, y0, x1, y1) { const box = boardEl?.getBoundingClientRect(); if (!box) return; const z = Math.min((box.width - 64) / (x1 - x0), (box.height - 64) / (y1 - y0), 2); setView(z, [(box.width - (x1 - x0) * z) / 2 - x0 * z, (box.height - (y1 - y0) * z) / 2 - y0 * z]); }
-export const fit = () => { const r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; fitBox(r.bx, r.by, r.bx + doc.w, r.by + doc.h); }; // the frame you're editing
+export const fit = () => { const r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; fitBox(r.bx, r.by, r.bx + doc.w, r.by + viewH()); }; // the frame you're editing
 export const fitAll = () => { // every frame on the page
   const fs = framesOf(pageOf()).map((r) => { const d = r.id === sceneId ? doc : board[r.id]; return d && [r.bx, r.by, r.bx + d.w, r.by + d.h]; }).filter(Boolean);
   fs.length ? fitBox(Math.min(...fs.map((b) => b[0])), Math.min(...fs.map((b) => b[1])), Math.max(...fs.map((b) => b[2])), Math.max(...fs.map((b) => b[3]))) : fit();
@@ -107,18 +111,26 @@ export function attach(canvas) { // the stage canvas, once React has made it
 }
 const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.duration : clamp(t, 0, doc.duration));
 function handles(L) { // the selection box's corners and handles, on the canvas
-  const m = matrix(doc, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
+  const m = matrix(ED(), L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
   const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
   return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28 * K, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
+}
+function screenBox() { // the screen over the page: where the Scroll camera is at the playhead, the rest dimmed
+  const C = doc.layers.find((L) => L.type === "camera" && !L.hidden), y = C ? at(C, "y", T) - doc.h / 2 : 0;
+  g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.fillStyle = "#1a1a1a14");
+  g.fillRect(0, 0, doc.w, Math.max(0, y)), g.fillRect(0, y + doc.h, doc.w, Math.max(0, doc.ch - y - doc.h));
+  (g.strokeStyle = "#7b4bd6"), (g.lineWidth = 2 * K), g.strokeRect(0, y, doc.w, doc.h);
+  (g.fillStyle = "#7b4bd6"), (g.font = `600 ${12 * K}px system-ui, sans-serif`), g.fillText(`Screen · scrolled ${Math.round(y)} px`, 8 * K, y + 18 * K);
 }
 function paint() {
   if (!g) return;
   if (!fontsReady(expand(doc))) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
-  if (cv.width !== Math.round(doc.w * RES) || cv.height !== Math.round(doc.h * RES)) (cv.width = Math.round(doc.w * RES)), (cv.height = Math.round(doc.h * RES)); // the scene's size (a screen, for UI work), at the zoom's sharpness
+  if (cv.width !== Math.round(doc.w * RES) || cv.height !== Math.round(viewH() * RES)) (cv.width = Math.round(doc.w * RES)), (cv.height = Math.round(viewH() * RES)); // the scene's size (a screen, for UI work), at the zoom's sharpness
   K = doc.w / (cv.getBoundingClientRect().width || doc.w);
   draw(g, T, RES);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
   if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), RES, 0.18);
+  if (pageView()) screenBox();
   if (pen) return drawPen();
   if (brush) return drawBrush();
   const L = cur();
@@ -261,10 +273,10 @@ export async function setRef(f) {
 }
 
 // ---- the canvas: select, move, scale, rotate ----
-const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * doc.h) / r.height]; };
+const pt = (e) => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left) * doc.w) / r.width, ((e.clientY - r.top) * viewH()) / r.height]; };
 const hc = document.createElement("canvas").getContext("2d");
 function hit(px, py) { // the layer under the pointer; a part of an instance picks the instance, a part of a group the group (unless you're inside it already)
-  const D = expand(doc), top = (K) => {
+  const D = expand(ED()), top = (K) => {
     let L = K.of ? doc.layers.find((x) => x.id === K.of) : K;
     const chain = []; for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) chain.push(p);
     const S = cur();
@@ -279,7 +291,7 @@ function hit(px, py) { // the layer under the pointer; a part of an instance pic
   }
 }
 function moveFrame(L) { // how its x/y move it on the canvas (through its parent, its depth and the camera), so a drag follows the pointer
-  const k = { ...L.keys }, X = at(L, "x", T), Y = at(L, "y", T), o = (dx, dy) => matrix(doc, { ...L, keys: k, x: X + dx, y: Y + dy }, T).slice(4);
+  const k = { ...L.keys }, X = at(L, "x", T), Y = at(L, "y", T), o = (dx, dy) => matrix(ED(), { ...L, keys: k, x: X + dx, y: Y + dy }, T).slice(4);
   delete k.x, delete k.y;
   const [a, b, c] = [o(0, 0), o(1, 0), o(0, 1)];
   return [b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1], 0, 0];
@@ -292,7 +304,7 @@ const onDown = (e) => {
   if (brush) return sculptDown(px, py), drag && cv.setPointerCapture(e.pointerId);
   const E = editing(), ph = E && pointAt(E, px, py, tol);
   if (ph && !ph.h && e.altKey) pathAll(E, (c) => curvePoint(c, ph.n)), (ph.h = "pull"), (ph.c = toCmds(at(E, "d", T))); // Alt-drag an anchor: pull out smooth handles
-  if (ph) return (pe.n = ph.n), (drag = { k: "pt", L: E, h: ph.h, px, py, c0: ph.c, inv: invert(matrix(doc, E, T)), smooth: smooth(ph.c, anchors(ph.c)[ph.n]), moved: false }), cv.setPointerCapture(e.pointerId), paint();
+  if (ph) return (pe.n = ph.n), (drag = { k: "pt", L: E, h: ph.h, px, py, c0: ph.c, inv: invert(matrix(ED(), E, T)), smooth: smooth(ph.c, anchors(ph.c)[ph.n]), moved: false }), cv.setPointerCapture(e.pointerId), paint();
   if (E) pe.n = -1;
   const S = cur();
   if (S && !S.hidden && !E) { const h = handles(S); for (const k of ["rotate", "scale"]) if (Math.hypot(px - h[k][0], py - h[k][1]) < tol) drag = { k, L: S }; }
@@ -304,7 +316,7 @@ const onDown = (e) => {
     if (L) drag = { k: "move", L, all: selected().filter((x) => !selected().some((y) => y !== x && within(x, y.id))).map((x) => ({ L: x, X: at(x, "x", T), Y: at(x, "y", T), inv: invert(moveFrame(x)) })) }; // all of them, once each
   }
   if (!drag) return;
-  const L = drag.L, m = matrix(doc, L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0);
+  const L = drag.L, m = matrix(ED(), L, T), [CX, CY] = apply(m, L.px ?? 0, L.py ?? 0);
   Object.assign(drag, { px, py, X: at(L, "x", T), Y: at(L, "y", T), CX, CY, inv: invert(moveFrame(L)), S: at(L, "scale", T), R: at(L, "rotation", T), d0: Math.hypot(px - CX, py - CY) || 1, a0: Math.atan2(py - CY, px - CX), moved: false });
   cv.setPointerCapture(e.pointerId);
 };
@@ -327,7 +339,7 @@ const onDbl = (e) => {
   if (brush) return;
   const [px, py] = pt(e), E = editing(), S = cur();
   if (!E && S?.type === "group") { // into the group: the part under the pointer, one level down
-    const D = expand(doc);
+    const D = expand(ED());
     for (const K of order(D, T).reverse()) {
       if (!within(K, S.id, D) || K.of) continue;
       const [u, v] = apply(invert(matrix(D, K, T)), px, py), [x0, y0, x1, y1] = lbox(K, T);
@@ -356,7 +368,7 @@ function sculptDown(px, py) {
 function sculptMove(px, py) {
   const d = drag, L = d.L;
   if (!d.moved) { // the first move: one undo step that makes it a path and adds points under the brush, then the drag bends them
-    const m = matrix(doc, L, T);
+    const m = matrix(ED(), L, T);
     snap(), toPath(L), (d.moved = true), (d.inv = invert(m)), ([d.u0, d.v0] = apply(d.inv, d.px, d.py)), (d.r = brush.r / (Math.hypot(m[0], m[1]) || 1));
     try { const steps = refine(toCmds(at(L, "d", T)), d.u0, d.v0, d.r); pathAll(L, (c) => replay(c, steps), true); } catch {} // keys that don't line up: bend the points there are
     d.c0 = toCmds(at(L, "d", T));
@@ -430,7 +442,7 @@ export function editPoints(L) {
   pathAll(L, (c) => c), (pe = { id: L.id, n: -1 }), changed(); // absolute commands: each point is just numbers
 }
 function pointAt(L, px, py, tol) { // the anchor or handle under the pointer: the selected anchor's handles first
-  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T)), A = anchors(c), near = (u, v) => { const [x, y] = apply(m, u, v); return Math.hypot(x - px, y - py) < tol; };
+  const m = matrix(ED(), L, T), c = toCmds(at(L, "d", T)), A = anchors(c), near = (u, v) => { const [x, y] = apply(m, u, v); return Math.hypot(x - px, y - py) < tol; };
   const hs = (n) => ["in", "out"].filter((h) => A[n][h] && near(c[A[n][h][0]][A[n][h][1]], c[A[n][h][0]][A[n][h][1] + 1])).map((h) => ({ n, h, c }));
   if (pe.n >= 0 && A[pe.n] && hs(pe.n)[0]) return hs(pe.n)[0];
   const n = A.findIndex((a) => near(a.x, a.y));
@@ -454,7 +466,7 @@ function movePoint(d, u, v, alt) { // u, v: the pointer in the layer's own coord
   put(d.L, "d", fromCmds(c));
 }
 function segAt(L, px, py, tol) { // the nearest spot on the outline: { i: its segment, t }
-  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T));
+  const m = matrix(ED(), L, T), c = toCmds(at(L, "d", T));
   let best = null;
   c.forEach((s, i) => {
     if (!/^[LC]$/.test(s[0])) return;
@@ -468,7 +480,7 @@ function segAt(L, px, py, tol) { // the nearest spot on the outline: { i: its se
   return best;
 }
 function drawPoints(L) {
-  const m = matrix(doc, L, T), c = toCmds(at(L, "d", T)), P = (u, v) => apply(m, u, v);
+  const m = matrix(ED(), L, T), c = toCmds(at(L, "d", T)), P = (u, v) => apply(m, u, v);
   g.setTransform(RES, 0, 0, RES, 0, 0), (g.globalAlpha = 1), (g.filter = "none"), (g.strokeStyle = "#7b4bd6"), (g.lineWidth = K), g.beginPath();
   for (const s of c) s[0] === "M" ? g.moveTo(...P(s[1], s[2])) : s[0] === "L" ? g.lineTo(...P(s[1], s[2])) : s[0] === "C" ? g.bezierCurveTo(...P(s[1], s[2]), ...P(s[3], s[4]), ...P(s[5], s[6])) : g.closePath();
   g.stroke();
@@ -502,7 +514,7 @@ export function group() {
   const list = selected();
   if (!list.length) return;
   const P = doc.layers.find((x) => x.id === list[0].parent), pts = list.flatMap((x) => handles(x).corners), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const [x, y] = apply(P ? invert(matrix(doc, P, T)) : [1, 0, 0, 1, 0, 0], (Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+  const [x, y] = apply(P ? invert(matrix(ED(), P, T)) : [1, 0, 0, 1, 0, 0], (Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
   snap();
   const G = layer("group", { name: `Group ${doc.layers.filter((l) => l.type === "group").length + 1}`, x: Math.round(x), y: Math.round(y), w: 0, h: 0, fillType: "none", parent: P?.id ?? "" });
   doc.layers.splice(Math.max(...list.map((l) => doc.layers.indexOf(l))) + 1, 0, G); // above its parts in the list (a group draws nothing itself)
@@ -530,7 +542,7 @@ export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "sele
   ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
-  const w = matrix(doc, L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(doc, P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
+  const w = matrix(ED(), L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(ED(), P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
   const ang = (m) => (Math.atan2(m[1], m[0]) * 180) / Math.PI, sc = (m) => Math.hypot(m[0], m[1]);
   (L.parent = pid), put(L, "x", Math.round(x)), put(L, "y", Math.round(y)), put(L, "rotation", Math.round(ang(w) - ang(pm))), put(L, "scale", +(sc(w) / sc(pm)).toFixed(3));
 }
@@ -549,6 +561,15 @@ export const simulateCur = (kind) => { // physics, baked into the selected layer
 export const setSize = ([, w, h, ui]) => (snap(), Object.assign(doc, { w, h }), ui ? (doc.ui = true) : delete doc.ui, changed());
 export const setFrame = (k, v) => { // the frame panel: w, h (100–2000 px), background
   if (k === "bg") return /^#[0-9a-f]{6}$/i.test(v) && (snap("bg"), (doc.bg = v), changed());
+  if (k === "ch") { // a scrolling page: taller than the screen, scrolled by a Scroll camera (added with a top-to-bottom scroll to start from)
+    snap("ch");
+    if (!(v > doc.h)) return delete doc.ch, (doc = clean(doc)), changed();
+    doc.ch = Math.round(clamp(v, doc.h + 1, 20000));
+    const S = doc.layers.find((L) => L.type === "camera"), ks = S?.name === "Scroll" && S.keys.y;
+    if (ks?.length === 2) ks[1].value = doc.ch - doc.h / 2; // still the scroll it started with: to the new bottom
+    if (!S) doc.layers.push(layer("camera", { name: "Scroll", x: doc.w / 2, y: doc.h / 2, w: 0, h: 0, keys: { y: [{ t: 0, value: doc.h / 2, ease: "ease-in-out" }, { t: doc.duration, value: doc.ch - doc.h / 2, ease: "ease-in-out" }] } }));
+    return (doc = clean(doc)), changed(); // in its saved form, so the save coming back isn't taken for someone else's edit
+  }
   if (!Number.isFinite(v)) return;
   snap("size" + k), (doc[k] = Math.round(clamp(v, 100, 2000))), changed();
 };

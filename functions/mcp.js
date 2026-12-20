@@ -196,9 +196,11 @@ const TOOLS = [
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
-    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" } }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" } }), annotations: RO,
     run: async (a, { env, uid }) => {
-      const { doc } = await load(env, uid, a.scene), times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
+      let { doc } = await load(env, uid, a.scene);
+      if (a.page && doc.ch > doc.h) doc = { ...doc, flat: true, h: doc.ch };
+      const times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
       return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320, (await focusOf(doc, a.layer, times))?.b), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
   { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
@@ -386,14 +388,15 @@ const TOOLS = [
       ls.splice(i, 1), ls.splice({ top: ls.length, bottom: 0, up: Math.min(ls.length, i + 1), down: Math.max(0, i - 1) }[a.to], 0, L);
       return brief(row, await save(env, row, { ...row.doc, layers: ls }));
     } },
-  { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background; w/h, the canvas size in px (100-2000; a screen for UI work: phone 390×844, tablet 834×1194, desktop 1440×900; layers keep their positions); ui: true for website or app motion (critiques then judge it as UI). retime: true stretches every keyframe to the new duration.",
-    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" } }),
+  { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background; w/h, the canvas size in px (100-2000; a screen for UI work: phone 390×844, tablet 834×1194, desktop 1440×900; layers keep their positions); ch: a scrolling page's full height (px, taller than h, up to 20000; 0 removes it): lay the page out down to ch, scroll it with a camera's y keys (y = h/2 shows the top, ch - h/2 the bottom), and set the nav fixed to keep it on screen; ui: true for website or app motion (critiques then judge it as UI). retime: true stretches every keyframe to the new duration.",
+    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ch: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" } }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       if (a.background !== undefined) check("fill", a.background), (d.bg = a.background);
       if (a.loop !== undefined) d.loop = !!a.loop;
       if (a.w) d.w = a.w;
       if (a.h) d.h = a.h;
+      if (a.ch !== undefined) a.ch > (d.h ?? 400) ? (d.ch = a.ch) : delete d.ch;
       if (a.ui !== undefined) a.ui ? (d.ui = true) : delete d.ui;
       if (a.duration !== undefined) {
         const nd = clamp(+a.duration || d.duration, 0.2, 20);

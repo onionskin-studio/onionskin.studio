@@ -126,6 +126,8 @@ function FramePanel({ s }) {
           items={[...(preset < 0 ? [["custom", "Custom"]] : []), ...E.SIZES.map(([n, w, h], i) => [i, `${n} ${w}×${h}`])]} /></Row>
         <div className="flex min-w-0 items-center gap-1"><span aria-hidden className="w-3.5 text-center text-xs text-muted-foreground">W</span><LiveInput number value={d.w} onValue={(v) => E.setFrame("w", v)} aria-label="Frame width" /></div>
         <div className="flex min-w-0 items-center gap-1"><span aria-hidden className="w-3.5 text-center text-xs text-muted-foreground">H</span><LiveInput number value={d.h} onValue={(v) => E.setFrame("h", v)} aria-label="Frame height" /></div>
+        <Row label="Page height"><LiveInput number value={d.ch ?? 0} onValue={(v) => E.setFrame("ch", v)} aria-label="Page height: taller than the frame makes it scroll" title="Taller than H makes it a scrolling page (0: no scrolling)" /></Row>
+        {d.ch > d.h && <p className="col-span-2 text-xs text-muted-foreground">Scrolls with the Scroll camera's Y keys. Paused, you see the whole page; playing, the screen. Set the nav to Ignore camera to keep it on top.</p>}
         <Row label="Background"><ColorInput value={d.bg} onValue={(v) => E.setFrame("bg", v)} label="Frame background" /></Row>
       </fieldset>
       <p className="flex items-start gap-2 text-xs text-muted-foreground"><MousePointer2 className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden />Select a layer to edit it. The ◆ next to a property adds a keyframe at the playhead.</p>

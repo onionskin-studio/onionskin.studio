@@ -53,7 +53,7 @@ export function Stage({ s }) {
       <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${s.pan[0]}px, ${s.pan[1]}px) scale(${s.zoom})` }}>
         {frames.filter((r) => r.id !== s.sceneId && s.board[r.id]).map((r) => <Other key={r.id} r={r} d={s.board[r.id]} t={Math.min(still, s.board[r.id].duration)} drag={drag} />)}
         <LayerMenu s={s}><canvas ref={ref} width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; the corner handle scales and the top handle rotates. Double-click a path to edit its points."
-          style={{ left: me.bx + at.dx, top: me.by + at.dy, width: s.doc.w, height: s.doc.h }} className={`absolute max-w-none touch-none max-md:pointer-events-none rounded-sm bg-white ${SHADOW} ${frames.length > 1 ? "outline outline-2 outline-primary/60" : ""}`} /></LayerMenu>
+          style={{ left: me.bx + at.dx, top: me.by + at.dy, width: s.doc.w, height: s.viewH }} className={`absolute max-w-none touch-none max-md:pointer-events-none rounded-sm bg-white ${SHADOW} ${frames.length > 1 ? "outline outline-2 outline-primary/60" : ""}`} /></LayerMenu>
         {frames.length > 1 && frames.map((r) => <Label key={r.id} r={r} s={s} active={r.id === s.sceneId} drag={drag} setDrag={setDrag} />)}
       </div>
       <div className="absolute bottom-3 right-3 flex items-center rounded-md border bg-card/95 text-xs shadow-sm backdrop-blur max-md:hidden">{/* − / the zoom (click: fit this frame) / + / all frames */}

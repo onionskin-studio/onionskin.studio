@@ -51,7 +51,7 @@ export function clean(d) {
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
   const fonts = (Array.isArray(d.fonts) ? d.fonts : []).filter((f) => typeof f?.family === "string" && f.family && typeof f.url === "string" && f.url.startsWith(FONT_URL)).slice(0, 24)
     .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
-  const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
+  const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), ...(num(d.ch, 0) > num(d.h, 400) && { ch: Math.round(clamp(d.ch, 100, 20000)) }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
     layers: cleanLayers(d.layers, 150) };
   const comps = Object.entries(d.components && typeof d.components === "object" ? d.components : {}).slice(0, 60).filter(([, c]) => Array.isArray(c?.layers))
     .map(([id, c]) => [String(id).slice(0, 40), { name: String(c.name ?? "Component").slice(0, 60), w: num(c.w, 120), h: num(c.h, 120), layers: cleanLayers(c.layers, 80),
@@ -151,7 +151,7 @@ function world(doc, L, t, depth = 0) {
 export function alpha(doc, L, t) { let a = 1; for (let p = L, n = 0; p && n < 20; p = p.parent && doc.layers.find((x) => x.id === p.parent), n++) a *= clamp(at(p, "opacity", t), 0, 1); return a; }
 const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden);
 function view(doc, L, t) { // the layer in the camera's view: the camera orbits about the point it looks at, which lands mid-canvas
-  const C = camera(doc), m = world(doc, L, t);
+  const C = !doc.flat && camera(doc), m = world(doc, L, t); // flat: the whole page of a scrolling frame, as laid out (no camera)
   let top = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === top.parent)); n++) top = P;
   // fixed: it ignores the camera (a caption or wordmark over a moving scene)
   return !C || top.fixed ? m : chain(T3(doc.w / 2, doc.h / 2, at(C, "z", t) ?? 0), S3(at(C, "scale", t), at(C, "scale", t)), R3("z", -at(C, "rotation", t)), R3("x", -(at(C, "rx", t) ?? 0)), R3("y", -(at(C, "ry", t) ?? 0)), T3(-at(C, "x", t), -at(C, "y", t), 0), m);
