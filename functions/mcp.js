@@ -10,6 +10,7 @@ import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
+import { onionSkin, ONION_SCHEMA } from "./_lib/onion.js";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
 
@@ -236,6 +237,9 @@ export const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { simulated: a.kind, layer: L.id, tracks: Object.fromEntries(changed.map((p) => [p, out.layers.find((x) => x.id === L.id).keys[p]?.length ?? 0])) });
     } },
+  { name: "onion_skin", description: "See the motion as an animator reads an onion skin, in numbers (no picture): for each moving layer its ghosts (where it is at 9 evenly spaced frames) and the spacing between them (bunched = slow, spread = fast), each animated property's from, to and range, where it's fastest (linear, ease-out, ease-in, ease-in-out, or beats for a cycle), overshoot past its mark, swings (shrinking = settling), out-and-back moves, arc or straight path and holds; then the choreography: who starts when, the stagger, and parts moving in lockstep. layer: one layer and its parts; from/to: a stretch of time. Motion edits answer with it for what they changed.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, from: { type: "number" }, to: { type: "number" } }), outputSchema: ONION_SCHEMA, annotations: RO,
+    run: async (a, { env, uid }) => { const { doc } = await load(env, uid, a.scene); if (a.layer) findLayer(expand(doc), a.layer); const o = onionSkin(doc, { layer: a.layer, from: clamp(+a.from || 0, 0, doc.duration), to: clamp(a.to ?? doc.duration, 0, doc.duration) }); return Object.assign(text(o.layers.length ? o : "Nothing moves in that stretch."), { structured: o }); } },
   { name: "check_layout", description: "Smart guides for a whole frame, as numbers (no picture): every layer with something to fix: a near miss (an edge or centre a few px off a neighbour's, or off a centre line its neighbours share), uneven gaps in a row or column, overflow past its parent, overlap, off the frame. Each record: layer, box, inParent (padding and how far off its parent's centre), nearMiss, gaps, rhythm, issues. A part of a copy (\"copy/part\") is fixed in its component. Run it before a critique, and after a batch of edits.",
     inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" } }), outputSchema: obj({ guides: { type: "array", items: GUIDE_SCHEMA } }), annotations: RO,
     run: async (a, { env, uid }) => { const { doc } = await load(env, uid, a.scene); await loadFonts(expand(doc), getFont); const guides = checkLayout(doc, clamp(+a.at || 0, 0, doc.duration)); return Object.assign(text(guides.length ? { guides } : "Nothing to fix: no near misses, uneven gaps, overflow or overlap."), { structured: { guides } }); } },
@@ -580,18 +584,19 @@ export async function onRequestPost({ request, env }) {
     if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
       let d = row.doc;
       const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
+      const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), ids = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id).slice(0, 12);
+      const onion = motion && ids.length ? onionSkin(d, { ids }) : null; // the motion it made, as an onion skin in numbers
       if (d.ui) { // smart guides: the layers this edit changed or added, measured
         await loadFonts(expand(d), getFont);
-        const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), ids = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id).slice(0, 12);
         let guides = guidesFor(d, ids, times[0]), snapped = [];
         if (snap && (snapped = snapMoves(d, guides)).length) {
           const by = new Map(snapped.map((m) => [m.layer, m]));
           d = { ...d, layers: d.layers.map((L) => (by.has(L.id) ? { ...L, x: r2(L.x + by.get(L.id).dx), y: r2(L.y + by.get(L.id).dy) } : L)) };
           await save(env, row, d), (guides = guidesFor(d, ids, times[0]));
         }
-        structured = { guides, ...(snapped.length && { snapped }) };
+        structured = { guides, ...(snapped.length && { snapped }), ...(onion?.layers.length && { onion }) };
         content.push(...text(structured));
-      } else structured = { guides: [] };
+      } else (structured = { guides: [], ...(onion?.layers.length && { onion }) }), onion?.layers.length && content.push(...text({ onion }));
       if (!d.ui || look) content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`));
       content.push(...fontNote(d));
     }, () => {});
@@ -602,6 +607,6 @@ export async function onRequestPost({ request, env }) {
 const r2 = (v) => Math.round(v * 100) / 100;
 for (const t of TOOLS) if (SHOW.has(t.name) && t.inputSchema.properties) {
   Object.assign(t.inputSchema.properties, { look: { type: "boolean", description: "in a ui scene, also answer with a picture (edits there answer with smart guides, as numbers)" }, snap: { type: "boolean", description: "in a ui scene, move a layer that ends up a few px off a guide (a neighbour's edge or centre, or its parent's centre) onto it" } });
-  t.outputSchema = obj({ guides: { type: "array", items: GUIDE_SCHEMA }, snapped: { type: "array", items: { type: "object", properties: { layer: { type: "string" }, dx: { type: "number" }, dy: { type: "number" }, to: { type: "object" } } } } });
+  t.outputSchema = obj({ onion: ONION_SCHEMA, guides: { type: "array", items: GUIDE_SCHEMA }, snapped: { type: "array", items: { type: "object", properties: { layer: { type: "string" }, dx: { type: "number" }, dy: { type: "number" }, to: { type: "object" } } } } });
 }
 export const onRequestGet = () => new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
