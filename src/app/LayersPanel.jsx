@@ -1,5 +1,5 @@
 import { LayerMenu } from "./LayerMenu";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Preview, useClock } from "./Catalog";
 import { Component, Group, LayoutGrid, Library, Store, Sparkles, X, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,10 +32,15 @@ function Thumb({ cid, c }) {
   return <span onMouseEnter={() => setOn(true)} onMouseLeave={() => setOn(false)} className="ml-1 grid size-6 shrink-0 place-items-center overflow-hidden rounded border bg-white"><Preview cid={cid} c={c} t={on ? t : -1} className="max-h-full max-w-full" /></span>;
 }
 
+// The component the selection belongs to: a copy's, a main's, or the main a part sits in
+const compOf = (doc, L) => { for (let p = L, n = 0; p && n < 30; p = p.parent && doc.layers.find((x) => x.id === p.parent), n++) if (p.component) return p.component; return null; };
+
 export function LayersPanel({ s }) {
+  const panel = useRef(null), cid = compOf(s.doc, s.cur);
+  useEffect(() => { for (const q of [`[data-layer="${CSS.escape(s.sel ?? "")}"]`, `[data-comp="${CSS.escape(cid ?? "")}"]`]) panel.current?.querySelector(q)?.scrollIntoView({ block: "nearest" }); }, [s.sel, cid]); // selected on the canvas: shown in the lists
   const list = [...s.doc.layers].reverse(), page = E.pageOf(s.sceneId), pages = E.pagesOf(E.fileOf(s.sceneId)), frames = E.framesOf(page);
   return (
-    <aside aria-labelledby="layers-h" className="flex min-h-0 flex-1 flex-col border-r bg-card">
+    <aside ref={panel} aria-labelledby="layers-h" className="flex min-h-0 flex-1 flex-col border-r bg-card">
       {page && <>{/* the file's pages, then the frames on this one (each frame: its own size, layers and timeline) */}
         <Section id="pages-h" title="Pages" add={E.addPage} addLabel="Add a page">
           {pages.map((p) => <Row key={p.id} on={p.id === page.id} name={p.name} label={p.name} open={() => E.openPage(p)} rename={() => E.renamePage(p)}
@@ -72,7 +77,7 @@ export function LayersPanel({ s }) {
         {E.libUpdates().length > 0 && <button type="button" onClick={E.updateFromLibraries} className="mx-1.5 mb-1 flex w-[calc(100%-0.75rem)] items-center gap-1.5 rounded-md bg-primary/10 px-2 py-1 text-left text-xs text-primary hover:bg-primary/15"><RefreshCw className="size-3" /> Library updates: {E.libUpdates().length}. Update</button>}
         <ul className="max-h-32 overflow-y-auto px-1.5">
           {Object.entries(s.doc.components ?? {}).map(([id, c]) => (
-            <li key={id} className="group flex h-7 items-center rounded-md pr-1 text-sm hover:bg-muted">
+            <li key={id} data-comp={id} aria-current={id === cid || undefined} className={cn("group flex h-7 items-center rounded-md pr-1 text-sm", id === cid ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>
               <Thumb cid={id} c={c} /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {(s.libs.find((l) => l.id === c.lib) ?? s.market.find((l) => l.id === c.lib))?.name ?? "library"}</span>}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Place a copy of ${c.name}`} onClick={() => E.placeComponent(id)}><Plus /></Button>
             </li>))}
@@ -88,7 +93,7 @@ export function LayersPanel({ s }) {
           {list.map((L) => {
             const Icon = ICON[L.type] ?? Square, on = L.id === s.sel || s.more.includes(L.id);
             return (
-              <li key={L.id} className={cn("group flex h-8 items-center rounded-md pr-1 text-sm", on ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>
+              <li key={L.id} data-layer={L.id} className={cn("group flex h-8 items-center rounded-md pr-1 text-sm", on ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>
                 <LayerMenu s={s}><button type="button" aria-pressed={on} onClick={(e) => E.select(L.id, e.shiftKey)} onContextMenu={() => !on && E.select(L.id)} style={{ paddingLeft: 8 + depth(s.doc, L) * 14 }}
                   className={cn("flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", L.hidden && "opacity-45")}>
                   {L.component && L.type !== "instance" ? <Component className="size-3.5 shrink-0 text-primary" aria-label="Main component" /> : <Icon className={cn("size-3.5 shrink-0 opacity-70", L.type === "instance" && "text-primary opacity-100")} aria-hidden />}
