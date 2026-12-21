@@ -42,7 +42,7 @@ async function filmstrip(doc, times, cellW, crop) { // crop: [x0, y0, x1, y1], t
   times.forEach((t, i) => {
     const x = (i % cols) * (cellW + gap), y = Math.floor(i / cols) * (ch + lab + gap);
     body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${i + 1} · t=${t.toFixed(2)}s</text>`;
-    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="${vx} ${vy} ${vw} ${vh}">${frameSvg(doc, t)}</svg>`;
+    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="${vx} ${vy} ${vw} ${vh}">${crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>${frameSvg(doc, t, false)}` : frameSvg(doc, t)}</svg>`; // cropped, the background covers just the crop: resvg traps ("unreachable") on a zoomed-in full-frame rect under a translucent layer
   });
   const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
