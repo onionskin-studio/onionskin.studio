@@ -63,6 +63,23 @@ async function filmstrip(doc, times, cellW, crop) { // crop: [x0, y0, x1, y1], t
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
 }
 
+// Smart guides for the board: how the page's frames sit (a scrolling frame counts its whole page, as it shows while edited).
+// overlaps: frames on top of each other; nearMiss: tops or lefts that almost line up (1-24 px off); gaps: between neighbours in a row, uneven when they differ.
+function boardGuides(fr) {
+  const B = fr.map((r) => ({ name: r.name, x: r.bx, y: r.by, w: r.w, h: r.ch > r.h ? r.ch : r.h })), overlaps = [], nearMiss = [], gaps = [];
+  B.forEach((p, i) => B.slice(i + 1).forEach((q) => {
+    const ox = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x), oy = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+    if (ox > 0 && oy > 0) overlaps.push({ frames: [p.name, q.name], by: [ox, oy] });
+    for (const [k, d] of [["tops", q.y - p.y], ["lefts", q.x - p.x]]) if (Math.abs(d) >= 1 && Math.abs(d) <= 24) nearMiss.push({ frames: [p.name, q.name], [k]: d });
+  }));
+  for (const p of B) { // the nearest frame to its right that shares some of its height
+    const n = B.filter((q) => q !== p && q.x >= p.x + p.w && Math.min(p.y + p.h, q.y + q.h) > Math.max(p.y, q.y)).sort((u, v) => u.x - v.x)[0];
+    if (n) gaps.push({ frames: [p.name, n.name], gap: n.x - p.x - p.w });
+  }
+  const g = [...new Set(gaps.map((x) => x.gap))];
+  return { frames: B, overlaps, nearMiss, gaps, ...(g.length > 1 && { uneven: g }), ok: !overlaps.length && !nearMiss.length && g.length <= 1 };
+}
+
 // ---- the database (service key; every query is scoped to the caller's user id) ----
 async function db(env, path, init = {}) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json", prefer: init.method === "PATCH" ? "return=minimal" : "return=representation", ...init.headers } }); // a PATCH needn't send the row back
@@ -287,14 +304,15 @@ export const TOOLS = [
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d, ...(a.file && { file_id: a.file }), ...(a.page && { page_id: a.page }) }) }); // no file: the database makes one (and a page); a frame lands right of the page's others
       return text({ created: row.id, name: row.name, file: row.file_id, page: row.page_id });
     } },
-  { name: "arrange_frames", description: "Lay out the frames on a page's board (where the user sees them side by side): by default a tidy row, tops aligned, gap px apart (columns: a grid), in the order given (else as they sit now, left to right); or positions to put frames exactly. Moves frames only, not what's in them.",
+  { name: "arrange_frames", description: "Lay out the frames on a page's board (where the user sees them side by side): by default a tidy row, tops aligned, gap px apart (columns: a grid), in the order given (else as they sit now, left to right); or positions to put frames exactly. Moves frames only, not what's in them. Answers with the board's guides: overlaps, near misses (tops or lefts a few px off), gaps between neighbours (uneven when they differ); check: true reads them without moving anything.",
     inputSchema: obj({ scene: { type: "string", description: "any frame on the page (default: the open one)" }, order: { type: "array", items: { type: "string" }, description: "scene ids, first to last (others follow)" }, columns: { type: "integer", minimum: 1 }, gap: { type: "number", minimum: 0, description: "px, default 120" },
-      positions: { type: "array", maxItems: 100, items: obj({ scene: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, ["scene", "x", "y"]), description: "instead: each frame's top-left on the board" } }),
+      positions: { type: "array", maxItems: 100, items: obj({ scene: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, ["scene", "x", "y"]), description: "instead: each frame's top-left on the board" }, check: { type: "boolean", description: "move nothing: just the board's guides as it is" } }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), [{ page_id: pg } = {}] = await db(env, `scenes?id=eq.${row.id}&select=page_id`);
       const fr = await db(env, `scenes?page_id=eq.${pg}&user_id=eq.${uid}&select=id,name,bx,by,w:doc->w,h:doc->h,ch:doc->ch`);
       let at;
-      if (a.positions?.length) {
+      if (a.check) at = [];
+      else if (a.positions?.length) {
         const bad = a.positions.filter((p) => !fr.some((r) => r.id === p.scene));
         if (bad.length) throw new Error(`Not frames on this page: ${bad.map((p) => p.scene).join(", ")}. Its frames: ${fr.map((r) => `${r.id} (${r.name})`).join(", ")}`);
         at = a.positions.map((p) => ({ id: p.scene, bx: Math.round(p.x), by: Math.round(p.y) }));
@@ -305,7 +323,8 @@ export const TOOLS = [
         list.forEach((r, i) => { if (i && i % cols === 0) (x = 0), (y += rowH + gap), (rowH = 0); at.push({ id: r.id, bx: x, by: y }); x += r.w + gap; rowH = Math.max(rowH, r.ch > r.h ? r.ch : r.h); }); // a scrolling frame shows its whole page while edited
       }
       for (const p of at) await db(env, `scenes?id=eq.${p.id}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ bx: p.bx, by: p.by }) });
-      return text({ arranged: at.map((p) => ({ scene: p.id, name: fr.find((r) => r.id === p.id).name, x: p.bx, y: p.by })) });
+      for (const p of at) Object.assign(fr.find((r) => r.id === p.id), p);
+      return text({ ...(at.length && { arranged: at.map((p) => ({ scene: p.id, name: fr.find((r) => r.id === p.id).name, x: p.bx, y: p.by })) }), board: boardGuides(fr) });
     } },
   { name: "apply_motion", description: 'Key a proven motion preset onto a rig instead of guessing timings. guide "motions" lists each with its roles. roles: role → layer id (or ids).',
     inputSchema: obj({ scene: SCENE, motion: { type: "string", enum: Object.keys(MOTIONS) }, roles: { type: "object", additionalProperties: { type: ["string", "array"], items: { type: "string" } } }, at: { type: "number", description: "start, seconds (default 0)" }, size: { type: "number", description: "default 1" } }, ["motion", "roles"]),
