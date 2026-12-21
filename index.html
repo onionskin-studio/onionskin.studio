@@ -10,7 +10,7 @@
 <meta property="og:url" content="https://onionskin.studio/">
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css?v=18">
+<link rel="stylesheet" href="/site.css?v=19">
 <script>
 if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
 </script>
@@ -147,6 +147,9 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
 <script>
 // "move" starts hopping (every 5s) when the closer comes into view
 new IntersectionObserver((es, io) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("go"), io.disconnect())), { threshold: 0.6 }).observe(document.querySelector(".hop"));
+// "motion" snaps in from the side it sits on: from the right when the headline wraps it to the end of a line (phones)
+const snap = document.querySelector(".snap"), side = () => { const w = snap.getBoundingClientRect(), h = snap.parentElement.getBoundingClientRect(); snap.style.setProperty("--d", w.left + w.width / 2 > h.left + h.width / 2 ? -1 : 1); };
+side(), document.fonts.ready.then(side), addEventListener("resize", side); // again once the font has loaded: it changes where the line wraps
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }); });
 </script>
 <script>
