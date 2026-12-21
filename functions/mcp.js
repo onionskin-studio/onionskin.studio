@@ -95,6 +95,22 @@ const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${
 const brief = (row, d, extra) => text({ ...extra, scene: row.id, duration: d.duration, loop: d.loop, layers_bottom_to_top: d.layers.map((L) => L.id) });
 const oneLayer = (d, id) => { const L = d.layers.find((x) => x.id === id); return L && { ...L, ...(L.src !== undefined && { src: "(image)" }) }; };
 const findLayer = (d, id) => d.layers.find((L) => L.id === id) ?? (() => { throw new Error(`No layer "${id}". Layers: ${d.layers.map((L) => `${L.id} (${L.name})`).join(", ") || "none"}`); })();
+async function editOne(d, a) { // one edit_layer edit, applied to the doc
+  const L = findLayer(d, a.layer);
+  if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
+  for (const [p, v] of Object.entries(a.props ?? {})) {
+    check(p, v);
+    if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
+    if (p === "growCenter") { await loadFonts(expand(d), getFont); setGrowCenter(d, L, v); continue; }
+    if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
+    if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
+      if (a.at === undefined) throw new Error(`${a.layer}: ${p} is animated: pass at, or use set_keyframes`);
+      const t = clamp(a.at, 0, d.duration), ks = (L.keys[p] ??= []), k = ks.find((k) => Math.abs(k.t - t) < 1e-3);
+      k ? ((k.value = v), a.ease && (k.ease = a.ease)) : ks.push({ t, value: v, ease: a.ease ?? "ease" });
+      ks.sort((x, y) => x.t - y.t);
+    } else L[p] = v;
+  }
+}
 const evenly = (d, n) => [...Array(n).keys()].map((i) => +((i * d.duration) / (d.loop ? n : n - 1)).toFixed(3));
 
 // ---- critique: the classic four steps of art criticism (describe and analyse, interpret, judge), then a studio crit, one lens a round ----
@@ -154,8 +170,10 @@ async function critRound(kind, a, { env, uid }) {
   const focus = F ? `Focus: only "${F.L.name}" and what's attached to it; the picture is cropped to it (what's around it is context). Judge it as a part of the whole, and keep your fixes to it.\n\n` : "";
   // Judge against a target, not in a vacuum: the scene's reference, or for a drawing with none, the house style.
   const ref = /^data:(image\/[\w+]+);base64,(.+)$/.exec((await db(env, `scenes?id=eq.${row.id}&select=ref`))[0]?.ref ?? "");
+  const board = d.layers.filter((L) => L.component && L.type !== "instance").length >= 3; // a frame of main components: a design system, not a screen
   const target = ref ? [{ type: "image", data: ref[2], mimeType: ref[1] }] : kind === "design" && !ui ? [{ type: "image", data: await filmstrip(EXAMPLES.pip.doc(), [0], 640), mimeType: "image/png" }] : [];
   const vs = ref ? `The first picture is the target (the scene's reference), the second the work. First list what's different from the target, biggest first (proportions, shapes, colours, line, pose${kind === "design" ? "" : ", and how the motion would feel"}): those differences are what fail.`
+    : board ? "No reference is set, and this is a design-system board (it holds the system's components): judge it on its own terms. Its palette, type and components are the content, so many colours are right here; hold it to consistency (one radius scale, one spacing scale, one type scale, colours used the same way everywhere) and to each component reading clearly at the size it's used (render_frames layer + size)."
     : ui ? "No reference is set: judge it as a wireframe for this screen size (flat greys, one accent at most), not against the house style." : kind === "design" ? `No reference is set, so the first picture is the house style (Pip, an example) and the second the work: hold it to that, unless the user asked for another look (then set_reference to a picture of it). ${STYLE}` : "No reference is set (set_reference gives you a target to compare against).";
   return [...target, { type: "image", data: img, mimeType: "image/png" }, ...fontNote(d), ...text(`${focus}${kind === "design" ? "Design" : "Motion"} critique, round ${n}. ${vs}\n\n${lens}\n\nBe as hard on it as a tutor at an art-school crit: name what fails, not what is fine. Tell the user your critique in a sentence or two, as one artist to another, then score ${C.judge} out of 10 each and act on the lowest: 8 or more, polish the one weakest thing (or stop, past round 3); 5-7, fix every failing thing you named, not just one (${C.act}); below 5, or when the idea itself doesn't work, ${C.restart}, rather than patching.${kind === "design" ? " No motion until every score is 8+." : ""} After each fix, look at the picture it returns: did it fix what you named? If not, go again another way, or undo; a fix that didn't land isn't done, and a nudge that changes nothing visible doesn't count. ${next}`)];
 }
@@ -205,12 +223,18 @@ export const TOOLS = [
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
-    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" } }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, size: { type: "number", minimum: 8, maximum: 400, description: "with layer: draw the part at the size it's used, its longer side this many px (a logo in a 26px nav: does it still read?)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" } }), annotations: RO,
     run: async (a, { env, uid }) => {
       let { doc } = await load(env, uid, a.scene);
       if (a.page && doc.ch > doc.h) doc = { ...doc, flat: true, h: doc.ch };
       const times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
-      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320, (await focusOf(doc, a.layer, times))?.b), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
+      const F = await focusOf(doc, a.layer, times);
+      if (a.size && F) { // at its real size: the crop is the part alone, scaled so its longer side is size px
+        const b = boundsOf(doc, a.layer, times, 0), w = b[2] - b[0], h = b[3] - b[1], s = a.size / Math.max(w, h, 1), m = 4 / s;
+        const crop = [b[0] - m, b[1] - m, b[2] + m, b[3] + m];
+        return [{ type: "image", data: await filmstrip(doc, times, Math.max(16, Math.round((w + 2 * m) * s)), crop), mimeType: "image/png" }, ...text(`"${F.L.name}" at ${a.size}px (its longer side), at ${times.join(", ")}s: shown at the size it's used, not enlarged.`), ...fontNote(doc)];
+      }
+      return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320, F?.b), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
   { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
     inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a frame on its first page" }, page: { type: "string", description: "a page id (list_scenes): add the scene as a frame on it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
@@ -277,25 +301,15 @@ export const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { added: out.layers.slice(-a.layers.length).map((L) => L.id) });
     } },
-  { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes.",
-    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" } }, ["layer", "props"]),
+  { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes. Many layers at once (a swatch's fill in every copy, a row of labels): edits, a list of {layer, props, at, ease}, in one step.",
+    inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" },
+      edits: { type: "array", maxItems: 100, description: "instead of layer/props: several edits in one step (one undo)", items: obj({ layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string" } }, ["layer", "props"]) } }),
     run: async (a, { env, uid }) => {
-      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer);
-      if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
-      for (const [p, v] of Object.entries(a.props ?? {})) {
-        check(p, v);
-        if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
-        if (p === "growCenter") { await loadFonts(expand(d), getFont); setGrowCenter(d, L, v); continue; }
-        if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
-        if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
-          if (a.at === undefined) throw new Error(`${p} is animated: pass at, or use set_keyframes`);
-          const t = clamp(a.at, 0, d.duration), ks = (L.keys[p] ??= []), k = ks.find((k) => Math.abs(k.t - t) < 1e-3);
-          k ? ((k.value = v), a.ease && (k.ease = a.ease)) : ks.push({ t, value: v, ease: a.ease ?? "ease" });
-          ks.sort((x, y) => x.t - y.t);
-        } else L[p] = v;
-      }
+      const row = await load(env, uid, a.scene), d = structuredClone(row.doc), list = a.edits?.length ? a.edits : a.layer ? [{ layer: a.layer, props: a.props, at: a.at, ease: a.ease }] : [];
+      if (!list.length) throw new Error("Give layer and props, or edits");
+      for (const e of list) await editOne(d, e);
       const out = await save(env, row, d);
-      return brief(row, out, { layer: oneLayer(out, L.id) });
+      return brief(row, out, list.length === 1 ? { layer: oneLayer(out, list[0].layer) } : { edited: list.map((e) => e.layer) });
     } },
   { name: "set_keyframes", description: "Replace one property's whole keyframe track (send every key it needs). keys: [] removes the track, leaving the property still at its first key's value.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, prop: { type: "string", enum: PROPS }, keys: KEYS }, ["layer", "prop", "keys"]),
