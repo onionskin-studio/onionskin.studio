@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -74,6 +74,8 @@ async function load(env, uid, id) {
   return { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
 }
 async function save(env, row, doc) { // the database keeps the doc before as an undo step (supabase/migrations/0005), so the history never travels through here
+  if (doc.layers?.length > MAX_LAYERS) throw new Error(`A scene holds at most ${MAX_LAYERS} layers and this would have ${doc.layers.length}: nothing was saved. Merge shapes (one path for many squares) or split it into frames.`);
+  for (const L of doc.layers ?? []) if (L.component && L.type !== "instance") { const n = 1 + doc.layers.filter((K) => { for (let p = K, i = 0; p && i < 30; p = doc.layers.find((x) => x.id === p.parent), i++) if (p.parent === L.id) return true; return false; }).length; if (n > MAX_PARTS) throw new Error(`A component holds at most ${MAX_PARTS} parts and "${L.name}" would have ${n}: nothing was saved. Merge shapes into fewer paths.`); }
   const d = clean(doc), m = mainsOf(d);
   if (Object.keys(m).length) d.components = { ...d.components, ...m };
   for (let n = 0, more = true; more && n < 5; n++) { more = false; for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && d.components?.[L.component] && !m[L.component]) (m[L.component] = d.components[L.component]), (more = true); } // what a main holds copies of (and what those hold) travels with it // a main's edit reaches its copies here, and below on the file's other pages
@@ -95,8 +97,17 @@ const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${
 const brief = (row, d, extra) => text({ ...extra, scene: row.id, duration: d.duration, loop: d.loop, layers_bottom_to_top: d.layers.map((L) => L.id) });
 const oneLayer = (d, id) => { const L = d.layers.find((x) => x.id === id); return L && { ...L, ...(L.src !== undefined && { src: "(image)" }) }; };
 const findLayer = (d, id) => d.layers.find((L) => L.id === id) ?? (() => { throw new Error(`No layer "${id}". Layers: ${d.layers.map((L) => `${L.id} (${L.name})`).join(", ") || "none"}`); })();
+// Simple shapes without path data: points [[x, y], …] (closed: a polygon; open: a line or polyline), or sides (a regular polygon of w × h), become d.
+const shape = (p) => {
+  if (!p.points && !p.sides) return p;
+  const { points, closed, sides, ...rest } = p, f = (v) => Math.round(v * 100) / 100;
+  const pts = points ?? [...Array(Math.round(clamp(sides, 3, 24))).keys()].map((i, _, a) => { const t = -Math.PI / 2 + (2 * Math.PI * i) / a.length; return [((p.w ?? 100) / 2) * Math.cos(t), ((p.h ?? 100) / 2) * Math.sin(t)]; });
+  if (!Array.isArray(pts) || pts.length < 2 || !pts.every((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error("points: at least two [x, y] pairs, relative to the layer's x/y");
+  return { ...rest, d: pts.map(([x, y], i) => `${i ? "L" : "M"} ${f(x)} ${f(y)}`).join(" ") + (closed || sides ? " Z" : "") };
+};
 async function editOne(d, a) { // one edit_layer edit, applied to the doc
   const L = findLayer(d, a.layer);
+  a = { ...a, props: shape(a.props ?? {}) };
   if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
   for (const [p, v] of Object.entries(a.props ?? {})) {
     check(p, v);
@@ -202,7 +213,8 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" },
   flow: { type: "string", enum: [...FLOWS, ""], description: "auto layout on a rect or group: its attached layers line up in a row or column and it hugs them (a button grows with its label). \"\" turns it off" },
   gap: { type: "number", minimum: 0 }, pad: { type: "number", minimum: 0, description: "auto layout padding left and right" }, padY: { type: "number", minimum: 0, description: "auto layout padding top and bottom" },
-  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, fillVar: { type: "string", description: "paint the fill with one of the file's named colours (set_colors), so changing that colour repaints it; \"\" unlinks" }, strokeVar: { type: "string", description: "the same for the stroke" }, growCenter: { type: "boolean", description: "auto layout (on the rect, or on a copy of a component whose top layer hugs): grow evenly from its centre instead of right and down from its corner, so a centred button stays centred when its label changes. Turning it on doesn't move it" },
+  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, points: { type: "array", maxItems: 400, items: { type: "array", items: { type: "number" } }, description: "path: corner points [[x, y], …] relative to its x/y, instead of d (a line, an arrow, a triangle); closed: true joins the last to the first" }, closed: { type: "boolean" }, sides: { type: "number", minimum: 3, maximum: 24, description: "path: a regular polygon with this many sides, fitting w × h (a triangle 3, a hexagon 6)" },
+  fillVar: { type: "string", description: "paint the fill with one of the file's named colours (set_colors), so changing that colour repaints it; \"\" unlinks" }, strokeVar: { type: "string", description: "the same for the stroke" }, growCenter: { type: "boolean", description: "auto layout (on the rect, or on a copy of a component whose top layer hugs): grow evenly from its centre instead of right and down from its corner, so a centred button stays centred when its label changes. Turning it on doesn't move it" },
   free: { type: "boolean", description: "this part ignores its parent's auto layout (a ripple, a badge on a corner)" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
@@ -292,7 +304,7 @@ export const TOOLS = [
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       for (const it of a.layers) {
-        const p = it.props ?? {};
+        const p = shape(it.props ?? {});
         for (const k in p) check(k, p[k]);
         if (it.id && d.layers.some((x) => x.id === it.id)) throw new Error(`There's already a layer "${it.id}"`);
         const L = layer(it.type, { x: d.w / 2, y: d.h / 2, name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
