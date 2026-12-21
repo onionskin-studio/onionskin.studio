@@ -111,6 +111,11 @@ export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the
 export const panBy = (dx, dy) => ((pan = [pan[0] - dx, pan[1] - dy]), notify());
 function fitBox(x0, y0, x1, y1) { const box = boardEl?.getBoundingClientRect(); if (!box) return; const z = Math.min((box.width - 64) / (x1 - x0), (box.height - 64) / (y1 - y0), 2); setView(z, [(box.width - (x1 - x0) * z) / 2 - x0 * z, (box.height - (y1 - y0) * z) / 2 - y0 * z]); }
 export const fit = () => { const r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; fitBox(r.bx, r.by, r.bx + doc.w, r.by + viewH()); }; // the frame you're editing
+// Play brings the frame back when it's mostly out of view (panned away), not when you've zoomed in on a detail of it (it fills the view);
+// a scrolling frame is refitted (it shrinks from its whole page to its screen)
+const fitIfLost = () => { const box = boardEl?.getBoundingClientRect(), r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; if (!box) return;
+  const x0 = pan[0] + r.bx * zoom, y0 = pan[1] + r.by * zoom, w = Math.max(0, Math.min(box.width, x0 + doc.w * zoom) - Math.max(0, x0)), h = Math.max(0, Math.min(box.height, y0 + viewH() * zoom) - Math.max(0, y0));
+  if (doc.ch > doc.h || w * h < 0.5 * Math.min(box.width * box.height, doc.w * viewH() * zoom * zoom)) fit(); };
 export const fitAll = () => { // every frame on the page
   const fs = framesOf(pageOf()).map((r) => { const d = r.id === sceneId ? doc : board[r.id]; return d && [r.bx, r.by, r.bx + d.w, r.by + d.h]; }).filter(Boolean);
   fs.length ? fitBox(Math.min(...fs.map((b) => b[0])), Math.min(...fs.map((b) => b[1])), Math.max(...fs.map((b) => b[2])), Math.max(...fs.map((b) => b[3]))) : fit();
@@ -619,7 +624,7 @@ let raf = 0, last = 0;
 function play() {
   if (playing) return pause();
   if (!doc.loop && T >= doc.duration) T = 0;
-  (playing = true), (last = performance.now()), notify();
+  (playing = true), fitIfLost(), (last = performance.now()), notify();
   const step = (now) => {
     T += (now - last) / 1000, (last = now);
     if (T >= doc.duration) doc.loop ? (T %= doc.duration) : ((T = doc.duration), pause());
@@ -789,7 +794,7 @@ async function fromLink() {
     const { data } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
     if (!d) return (doc = { ...demo(), layers: [] }), rebuild(), toast("This animation isn't shared anymore"), false;
     if (r.id) return (mineShared = r.id), false;
-    snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild();
+    snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild(), requestAnimationFrame(fit); // framed for the animation, not the placeholder it replaced
     return true;
   }
   const m = /#d=([\w-]+)/.exec(shareHash);
