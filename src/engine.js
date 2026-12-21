@@ -872,7 +872,7 @@ async function listScenes() { // every page (scene), with the files and projects
 }
 async function signedIn(session) {
   const u = session?.user;
-  if (!u) return shareHash ? ((viewer = true), notify()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone
+  if (!u) return shareHash ? ((viewer = true), notify()) : wantsMarket ? ((viewer = true), openMarket()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone, the marketplace is open to browse
   if (u.id === user?.id) return;
   (user = u), notify();
   const shared = await linked;
@@ -884,6 +884,9 @@ async function signedIn(session) {
   if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), await listScenes(), loadBoard(), loadLibs();
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   subscribe_(), loadBar();
+  const kit = localStorage.getItem(KIT); // chosen in the marketplace before signing in: start with it
+  if (kit) { localStorage.removeItem(KIT); await loadLibs(); if (market.some((l) => l.id === kit)) await useSystem(kit); }
+  else if (wantsMarket) openMarket();
 }
 const subscribe_ = () => (channel ??= sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe());
 sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
@@ -994,7 +997,9 @@ export async function publishLibrary() { // and its marketplace listing, if it h
 }
 // ---- the marketplace: design systems anyone can use, by style; using one makes a file of your own with all its pages ----
 export const STYLES = { minimal: "Minimal", friendly: "Friendly", corporate: "Corporate", developer: "Developer", dark: "Dark", expressive: "Expressive" };
+const wantsMarket = new URLSearchParams(location.search).has("market"), KIT = "onion:useKit"; // /app?market: the marketplace, open to anyone
 export const openMarket = async (on = true) => {
+  if (!on && !user) return location.assign("/"); // browsing signed out: closing it goes back to the site
   (marketOpen = on), (catalog = false), notify();
   if (!on) return;
   await loadLibs();
@@ -1006,6 +1011,7 @@ const pagesSnap = async (f, library) => { // the file's pages and frames, their 
   return pagesOf(f).map((p) => ({ name: p.name, frames: (data ?? []).filter((r) => r.page_id === p.id && r.doc).map(({ name, doc: d, bx, by }) => ({ name, bx, by, doc: { ...d, components: Object.fromEntries(Object.entries(d.components ?? {}).filter(([k]) => !library.components[k])) } })) })).filter((p) => p.frames.length);
 };
 export async function useSystem(id) {
+  if (!user) return localStorage.setItem(KIT, id), location.assign("/login?next=/app"); // sign in first; it's made right after
   const L = market.find((x) => x.id === id), { data: row, error: e } = await sb.from("market").select("pages").eq("file_id", id).single();
   if (e || !row.pages?.length) return toast(e?.message ?? "This listing has no pages to copy");
   const { data: f, error } = await sb.from("files").insert({ name: L.name.slice(0, 80), project_id: project }).select("id").single();

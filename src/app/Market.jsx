@@ -11,7 +11,7 @@ export function Market({ s }) {
   const L = open && s.market.find((l) => l.id === open), t = useClock(!!L), here = !s.home && s.sceneId;
   const items = s.market.filter((l) => !style || l.style === style), count = (l) => Object.keys(l.library.components ?? {}).length;
   const use = async (id) => { setBusy(id); try { await E.useSystem(id); } finally { setBusy(""); } };
-  const useBtn = (l, cls = "") => <Button size="sm" className={"h-8 text-xs " + cls} disabled={!!busy} onClick={() => use(l.id)}><Plus /> {busy === l.id ? "Making your copy…" : "Use this system"}</Button>;
+  const useBtn = (l, cls = "") => <Button size="sm" className={"h-8 text-xs " + cls} disabled={!!busy} onClick={() => use(l.id)}><Plus /> {busy === l.id ? "Making your copy…" : s.user ? "Use this system" : "Sign in to use this"}</Button>;
   const meta = (l) => `${E.STYLES[l.style]} · ${count(l)} component${count(l) === 1 ? "" : "s"} · by ${l.author || "someone"}${l.uses ? ` · used ${l.uses} time${l.uses === 1 ? "" : "s"}` : ""}`;
   const tab = (k, v) => <button key={k} type="button" aria-pressed={style === k} onClick={() => setStyle(k)} className="shrink-0 rounded-full border px-3 py-1 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">{v}</button>;
   return (

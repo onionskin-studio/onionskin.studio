@@ -28,6 +28,7 @@ function Resizer({ w, set, side, label }) {
 
 export default function App() {
   const s = useEngine(), [left, setLeft] = usePanel("onion:layersW", 240), [right, setRight] = usePanel("onion:inspectorW", 288);
+  if (s.viewer && s.marketOpen) return <div className="h-full bg-stage"><Market s={s} /></div>; // the marketplace, browsed signed out
   if (s.viewer) // a share link opened signed out: just the animation, playing
     return (
       <div className="grid h-full grid-rows-[auto_1fr_auto]">
