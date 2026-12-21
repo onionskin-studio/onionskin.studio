@@ -43,7 +43,7 @@ function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the l
   const o = outline(D, L, t);
   if (o || L.type === "path") return new Path2D(o ?? at(L, "d", t));
   const p = new Path2D();
-  L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, Math.min(L.radius, Math.abs(L.w) / 2, Math.abs(L.h) / 2));
+  L.type === "ellipse" ? p.ellipse(0, 0, L.w / 2, L.h / 2, 0, 0, 2 * Math.PI) : p.roundRect(-L.w / 2, -L.h / 2, L.w, L.h, (L.radii ?? [L.radius]).map((r) => Math.min(r, Math.abs(L.w) / 2, Math.abs(L.h) / 2)));
   return p;
 }
 // A scrolling frame (ch: its page's height) shows the whole page while you edit it, the screen (through its Scroll camera) while it plays and in exports

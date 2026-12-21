@@ -11,6 +11,7 @@ import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js"
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
 import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
 import { onionSkin, ONION_SCHEMA } from "./_lib/onion.js";
+import { imageSize, tracePixels } from "./_lib/pixels.js";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
 
@@ -19,6 +20,12 @@ let ready;
 async function png(svg) {
   await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
   const r = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(font)], defaultFontFamily: "Inter", loadSystemFonts: false } }), img = r.render(), out = img.asPng();
+  img.free?.(), r.free?.();
+  return out;
+}
+async function rgba(svg) { // the same renderer, for its pixels (trace_pixels)
+  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
+  const r = new Resvg(svg), img = r.render(), out = { px: img.pixels, w: img.width, h: img.height };
   img.free?.(), r.free?.();
   return out;
 }
@@ -118,6 +125,7 @@ async function editOne(d, a) { // one edit_layer edit, applied to the doc
       continue;
     }
     if ((p === "fill" || p === "stroke") && !a.at && !L.keys[p]?.length && !a.props[p + "Var"]) delete L[p + "Var"]; // painted by hand: no longer linked
+    if (p === "radii" && !v.length) { delete L.radii; continue; }
     if (p === "growCenter") { await loadFonts(expand(d), getFont); setGrowCenter(d, L, v); continue; }
     if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
     if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
@@ -213,7 +221,8 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" },
   flow: { type: "string", enum: [...FLOWS, ""], description: "auto layout on a rect or group: its attached layers line up in a row or column and it hugs them (a button grows with its label). \"\" turns it off" },
   gap: { type: "number", minimum: 0 }, pad: { type: "number", minimum: 0, description: "auto layout padding left and right" }, padY: { type: "number", minimum: 0, description: "auto layout padding top and bottom" },
-  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, points: { type: "array", maxItems: 400, items: { type: "array", items: { type: "number" } }, description: "path: corner points [[x, y], …] relative to its x/y, instead of d (a line, an arrow, a triangle); closed: true joins the last to the first" }, closed: { type: "boolean" }, sides: { type: "number", minimum: 3, maximum: 24, description: "path: a regular polygon with this many sides, fitting w × h (a triangle 3, a hexagon 6)" },
+  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, radii: { type: "array", minItems: 4, maxItems: 4, items: { type: "number", minimum: 0 }, description: "rect: a radius per corner [top left, top right, bottom right, bottom left] (a tab rounded on top: [12, 12, 0, 0]); [] goes back to radius" },
+  points: { type: "array", maxItems: 400, items: { type: "array", items: { type: "number" } }, description: "path: corner points [[x, y], …] relative to its x/y, instead of d (a line, an arrow, a triangle); closed: true joins the last to the first" }, closed: { type: "boolean" }, sides: { type: "number", minimum: 3, maximum: 24, description: "path: a regular polygon with this many sides, fitting w × h (a triangle 3, a hexagon 6)" },
   fillVar: { type: "string", description: "paint the fill with one of the file's named colours (set_colors), so changing that colour repaints it; \"\" unlinks" }, strokeVar: { type: "string", description: "the same for the stroke" }, growCenter: { type: "boolean", description: "auto layout (on the rect, or on a copy of a component whose top layer hugs): grow evenly from its centre instead of right and down from its corner, so a centred button stays centred when its label changes. Turning it on doesn't move it" },
   free: { type: "boolean", description: "this part ignores its parent's auto layout (a ripple, a badge on a corner)" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
@@ -222,7 +231,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
-  if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
+  if (p === "radii" ? !(Array.isArray(v) && (!v.length || (v.length === 4 && v.every((x) => Number.isFinite(x) && x >= 0)))) : p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
     : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fillVar" || p === "strokeVar" ? !(v === "" || VAR.test(v)) : p === "fixW" || p === "fixH" || p === "growCenter" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
@@ -285,6 +294,26 @@ export const TOOLS = [
   { name: "check_layout", description: "Smart guides for a whole frame, as numbers (no picture): every layer with something to fix: a near miss (an edge or centre a few px off a neighbour's, or off a centre line its neighbours share), uneven gaps in a row or column, overflow past its parent, overlap, off the frame. Each record: layer, box, inParent (padding and how far off its parent's centre), nearMiss, gaps, rhythm, issues. A part of a copy (\"copy/part\") is fixed in its component. Run it before a critique, and after a batch of edits.",
     inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" } }), outputSchema: obj({ guides: { type: "array", items: GUIDE_SCHEMA } }), annotations: RO,
     run: async (a, { env, uid }) => { const { doc } = await load(env, uid, a.scene); await loadFonts(expand(doc), getFont); const guides = checkLayout(doc, clamp(+a.at || 0, 0, doc.duration)); return Object.assign(text(guides.length ? { guides } : "Nothing to fix: no near misses, uneven gaps, overflow or overlap."), { structured: { guides } }); } },
+  { name: "trace_pixels", description: "Turn the scene's reference picture (set_reference first) into shapes: a pixel grid, cols cells across, its colours merged into a small palette, each colour one path (not a layer per pixel), all in one group you can move and scale. Pixel art comes in exactly; a photo comes out posterised. The background (what all four corners share, or skip: a colour, or \"none\") is left out.",
+    inputSchema: obj({ scene: SCENE, cols: { type: "number", minimum: 4, maximum: 256, description: "cells across (default: the picture's own pixels, up to 128)" }, width: { type: "number", description: "the result's width in px (default: half the canvas, at most 400)" }, x: { type: "number" }, y: { type: "number" },
+      maxColors: { type: "number", minimum: 2, maximum: 32, description: "default 16" }, skip: { type: "string", description: "a background colour to leave out (#rrggbb), or \"none\" to keep every pixel" }, name: { type: "string" } }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), [ref] = await db(env, `scenes?id=eq.${row.id}&select=ref`), m = /^data:(image\/(png|gif|jpeg));base64,(.+)$/.exec(ref?.ref ?? "");
+      if (!m) throw new Error(ref?.ref ? "The reference isn't a PNG, GIF or JPEG" : "Set the scene's reference first (set_reference url): trace_pixels traces it");
+      if (a.skip && a.skip !== "none" && !HEX.test(a.skip)) throw new Error("skip: #rrggbb or \"none\"");
+      const bytes = Uint8Array.from(atob(m[3]), (c) => c.charCodeAt(0)), size = imageSize(bytes);
+      if (!size) throw new Error("Couldn't read the picture's size");
+      const d = structuredClone(row.doc), cols = Math.round(clamp(a.cols ?? Math.min(size[0], 128), 4, 256)), rows = Math.max(1, Math.round((cols * size[1]) / size[0]));
+      const { px } = await rgba(`<svg xmlns="http://www.w3.org/2000/svg" width="${cols}" height="${rows}"><image href="data:${m[1]};base64,${m[3]}" width="${cols}" height="${rows}" preserveAspectRatio="none" image-rendering="optimizeSpeed"/></svg>`);
+      const width = a.width ?? Math.min(d.w / 2, 400), cell = width / cols, t = tracePixels(px, cols, rows, { cell, maxColors: Math.round(clamp(a.maxColors ?? 16, 2, 32)), skip: a.skip });
+      if (!t.colors.length) throw new Error("Nothing left to trace: every pixel was background (try skip: \"none\")");
+      const base = (a.name ?? "traced").replace(/[^\w-]/g, "").slice(0, 20) || "traced", id = (s) => { let k = s, n = 2; while (d.layers.some((L) => L.id === k)) k = `${s}${n++}`; return k; }, gid = id(base);
+      d.layers.push(layer("group", { id: gid, name: a.name ?? "Traced picture", x: a.x ?? d.w / 2, y: a.y ?? d.h / 2 }));
+      const ids = [];
+      t.colors.forEach((c, i) => c.d.forEach((path, j) => { const pid = id(`${gid}_${i + 1}${c.d.length > 1 ? String.fromCharCode(97 + j) : ""}`); ids.push(pid); d.layers.push(layer("path", { id: pid, name: `${c.fill}`, parent: gid, x: 0, y: 0, d: path, fill: c.fill, strokeWidth: 0 })); }));
+      const out = await save(env, row, d);
+      return brief(row, out, { traced: { group: gid, grid: `${cols}×${rows}`, cell: Math.round(cell * 100) / 100, colors: t.colors.map((c) => c.fill), layers: ids.length, ...(t.bg && { leftOut: t.bg }) } });
+    } },
   { name: "set_reference", description: "Give the scene a reference picture to work toward: the user sees it faintly behind the canvas, and both critiques put it next to the work. url: an https png, jpeg, webp or gif up to 1MB (a picture of the look the user describes); clear: true removes it.",
     inputSchema: obj({ scene: SCENE, url: { type: "string" }, clear: { type: "boolean" } }),
     run: async (a, { env, uid }) => {
@@ -602,7 +631,7 @@ export const TOOLS = [
 
 // Editing tools answer with what they did: in a ui scene, smart guides for the layers changed (numbers, no rendering; look: true adds a picture),
 // otherwise a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["trace_pixels", "simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.

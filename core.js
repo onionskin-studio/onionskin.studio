@@ -89,7 +89,7 @@ function cleanLayers(list, max) {
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
         ...(FLOWS.includes(L.flow) && ["rect", "group"].includes(L.type) && { flow: L.flow, gap: clamp(num(L.gap, 8), 0, 1000), pad: clamp(num(L.pad, 0), 0, 1000), padY: clamp(num(L.padY, 0), 0, 1000), flowAlign: ["start", "end"].includes(L.flowAlign) ? L.flowAlign : "center", ...(L.fixW && { fixW: true }), ...(L.fixH && { fixH: true }) }),
         ...(L.growCenter && (L.flow || L.type === "instance") && { growCenter: true }),
-        ...(L.free && { free: true }), ...(VAR.test(L.fillVar) && { fillVar: L.fillVar }), ...(VAR.test(L.strokeVar) && { strokeVar: L.strokeVar }),
+        ...(L.free && { free: true }), ...(L.type === "rect" && Array.isArray(L.radii) && L.radii.length === 4 && L.radii.every(Number.isFinite) && { radii: L.radii.map((v) => clamp(v, 0, 1000)) }), // per corner: top left, top right, bottom right, bottom left ...(VAR.test(L.fillVar) && { fillVar: L.fillVar }), ...(VAR.test(L.strokeVar) && { strokeVar: L.strokeVar }),
         ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
   const byId = new Map(out.map((L) => [L.id, L]));
@@ -263,7 +263,7 @@ export function outline(doc, L, t) {
   };
   const [x0, y0, x1, y1] = box(L, t), px = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); // skip it where nobody could see it (an eye on a turned head): it costs
   if ([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].every(([u, v]) => { const [a, b] = f(u, v); return Math.hypot(a - u, b - v) * px < 0.75; })) return null;
-  const d = L.type === "path" ? at(L, "d", t) : `${L.type} ${L.w} ${L.h} ${L.radius}`;
+  const d = L.type === "path" ? at(L, "d", t) : `${L.type} ${L.w} ${L.h} ${L.radii ?? L.radius}`;
   if (!SHAPES.has(d)) SHAPES.size > 500 && SHAPES.clear(), SHAPES.set(d, toCmds(L.type === "path" ? d : shapeD(L))); // parsed once, not every frame
   return fromCmds(SHAPES.get(d).map((c) => { const o = [c[0]]; for (let k = 1; k < c.length; k += 2) o.push(...f(c[k], c[k + 1])); return o; }));
 }
@@ -302,7 +302,7 @@ function layerSvg(doc, L, t, i, sid) {
   }
   if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
   const fa = `fill="${paint}"${sw}`, o = outline(doc, L, t), id = sid ? ` id="${sid}"` : "";
-  out += `<g${sid ? ` id="g${i}"` : ""} transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o || (sid && ["rect", "ellipse"].includes(L.type)) ? `<path${id} d="${o ?? shapeD(L)}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
+  out += `<g${sid ? ` id="g${i}"` : ""} transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o || (sid && ["rect", "ellipse"].includes(L.type)) || L.radii ? `<path${id} d="${o ?? shapeD(L)}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
     : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
     : L.type === "path" ? `<path${id} d="${esc(at(L, "d", t))}" ${fa}/>`
     : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
@@ -512,9 +512,10 @@ export function toCss(doc, name = "scene") {
 // ---- sculpting, like clay (the editor's sculpt brush and the agent's sculpt tool) ----
 // A rect or ellipse as path data around its centre, so it can be reshaped: an ellipse as 8 smooth points, a rect's rounded corners as curves.
 export function shapeD(L) {
-  const a = L.w / 2, b = L.h / 2, r = Math.min(L.radius || 0, Math.abs(a), Math.abs(b)), A = (x, y) => (r ? `A ${r} ${r} 0 0 1 ${x} ${y} ` : "");
+  const a = L.w / 2, b = L.h / 2, rs = (L.radii ?? [L.radius, L.radius, L.radius, L.radius]).map((v) => Math.min(v || 0, Math.abs(a), Math.abs(b))), A = (r, x, y) => (r ? `A ${r} ${r} 0 0 1 ${x} ${y} ` : "");
   if (L.type === "ellipse") return fromCmds(toCmds(`M ${a} 0 ${Array.from({ length: 8 }, (_, i) => `A ${a} ${b} 0 0 1 ${a * Math.cos(((i + 1) * Math.PI) / 4)} ${b * Math.sin(((i + 1) * Math.PI) / 4)}`).join(" ")} Z`));
-  return fromCmds(toCmds(`M ${-a + r} ${-b} H ${a - r} ${A(a, -b + r)}V ${b - r} ${A(a - r, b)}H ${-a + r} ${A(-a, b - r)}V ${-b + r} ${A(-a + r, -b)}Z`));
+  const [tl, tr, br, bl] = rs; // corners clockwise from the top left
+  return fromCmds(toCmds(`M ${-a + tl} ${-b} H ${a - tr} ${A(tr, a, -b + tr)}V ${b - br} ${A(br, a - br, b)}H ${-a + bl} ${A(bl, -a, b - bl)}V ${-b + tl} ${A(tl, -a + tl, -b)}Z`));
 }
 export const toPath = (L) => (["rect", "ellipse"].includes(L.type) && ((L.d = shapeD(L)), (L.type = "path")), L);
 export const apply = (m, u, v) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]];
