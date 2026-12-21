@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -88,7 +88,7 @@ async function save(env, row, doc) { // the database keeps the doc before as an 
     }
   return d;
 }
-const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg,
+const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg, ...(d.colors && { colors: d.colors }),
   ...(d.components && { components: Object.fromEntries(Object.entries(d.components).map(([id, c]) => [id, { name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) }])) }),
   layers_bottom_to_top: d.layers.map((L) => ({ ...L, ...(L.src !== undefined && { src: "(image)" }) })) });
 // What an edit answers (with a picture of the result): the scene in brief, not the whole document again, which would fill the agent's context in a few dozen edits.
@@ -101,6 +101,12 @@ async function editOne(d, a) { // one edit_layer edit, applied to the doc
   for (const [p, v] of Object.entries(a.props ?? {})) {
     check(p, v);
     if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
+    if (p === "fillVar" || p === "strokeVar") { // link it to a named colour (and paint it now), or "" to unlink
+      if (v && !d.colors?.[v]) throw new Error(`No colour "${v}". The file's colours: ${Object.keys(d.colors ?? {}).join(", ") || "none yet (set_colors)"}`);
+      v ? ((L[p] = v), (L[p === "fillVar" ? "fill" : "stroke"] = d.colors[v])) : delete L[p];
+      continue;
+    }
+    if ((p === "fill" || p === "stroke") && !a.at && !L.keys[p]?.length && !a.props[p + "Var"]) delete L[p + "Var"]; // painted by hand: no longer linked
     if (p === "growCenter") { await loadFonts(expand(d), getFont); setGrowCenter(d, L, v); continue; }
     if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
     if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
@@ -196,7 +202,7 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" },
   flow: { type: "string", enum: [...FLOWS, ""], description: "auto layout on a rect or group: its attached layers line up in a row or column and it hugs them (a button grows with its label). \"\" turns it off" },
   gap: { type: "number", minimum: 0 }, pad: { type: "number", minimum: 0, description: "auto layout padding left and right" }, padY: { type: "number", minimum: 0, description: "auto layout padding top and bottom" },
-  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, growCenter: { type: "boolean", description: "auto layout (on the rect, or on a copy of a component whose top layer hugs): grow evenly from its centre instead of right and down from its corner, so a centred button stays centred when its label changes. Turning it on doesn't move it" },
+  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" }, fillVar: { type: "string", description: "paint the fill with one of the file's named colours (set_colors), so changing that colour repaints it; \"\" unlinks" }, strokeVar: { type: "string", description: "the same for the stroke" }, growCenter: { type: "boolean", description: "auto layout (on the rect, or on a copy of a component whose top layer hugs): grow evenly from its centre instead of right and down from its corner, so a centred button stays centred when its label changes. Turning it on doesn't move it" },
   free: { type: "boolean", description: "this part ignores its parent's auto layout (a ripple, a badge on a corner)" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
@@ -205,7 +211,7 @@ const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
   if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
-    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fixW" || p === "fixH" || p === "growCenter" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fillVar" || p === "strokeVar" ? !(v === "" || VAR.test(v)) : p === "fixW" || p === "fixH" || p === "growCenter" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
   if (!L.parent) return;
@@ -539,7 +545,22 @@ export const TOOLS = [
       return text(`Animated SVG (${Math.round(bytes / 1024)} KB, ${layers} layers at ${fps} fps, ${row.doc.w}×${row.doc.h}): ${anim}\nStatic fallback: ${still}\nLinks work for an hour. Embed (the static file shows to people who turn off motion):\n<picture><source srcset="${row.name.replace(/[^\w-]+/g, "-")}-static.svg" media="(prefers-reduced-motion: reduce)"><img src="${row.name.replace(/[^\w-]+/g, "-")}.svg" width="${row.doc.w}" height="${row.doc.h}" alt="…"></picture>`);
     } },
   { name: "export_css", description: "The scene's motion as CSS (@keyframes and animation per layer, with each segment's easing), for the user to build it with: give it to them in a code block.", inputSchema: obj({ scene: SCENE }), annotations: RO,
-    run: async (a, { env, uid }) => { const row = await load(env, uid, a.scene); return text(toCss(row.doc, row.name)); } },
+    run: async (a, { env, uid }) => { const row = await load(env, uid, a.scene), c = row.doc.colors; return text((c ? `:root {\n${Object.entries(c).map(([k, v]) => `  --${k}: ${v};`).join("\n")}\n}\n\n` : "") + toCss(row.doc, row.name)); } },
+  { name: "set_colors", description: "The file's named colours (a design system's palette: accent, surface, text, border…): add or change them, and every layer linked to one (edit_layer props fillVar/strokeVar) is repainted, in every frame of the file and inside its components. export_css gives them as CSS variables. A colour set to \"\" is removed (its layers keep their paint, unlinked).",
+    inputSchema: obj({ scene: SCENE, colors: { type: "object", description: "name: #rrggbb", additionalProperties: { type: "string", pattern: "^(#[0-9a-fA-F]{6})?$" } } }, ["colors"]),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), set = {}, drop = [];
+      for (const [k, v] of Object.entries(a.colors ?? {})) { if (!VAR.test(k)) throw new Error(`Bad colour name ${k}: letters, digits, - and _`); v ? HEX.test(v) ? (set[k] = v.toLowerCase()) : (() => { throw new Error(`Bad colour ${v} for ${k}`); })() : drop.push(k); }
+      const rows = row.file_id ? await db(env, `scenes?file_id=eq.${row.file_id}&user_id=eq.${uid}&select=id,user_id,name,doc,file_id`) : [row];
+      let painted = 0;
+      for (const r of rows) {
+        const d = structuredClone(clean(r.doc) ?? r.doc); painted += paintColors(d, set);
+        for (const k of drop) { delete d.colors[k]; for (const L of [...d.layers, ...Object.values(d.components ?? {}).flatMap((c) => c.layers)]) { if (L.fillVar === k) delete L.fillVar; if (L.strokeVar === k) delete L.strokeVar; } }
+        if (!Object.keys(d.colors).length) delete d.colors;
+        if (JSON.stringify(d) !== JSON.stringify(r.doc)) await save(env, { ...r, doc: clean(r.doc) }, d).catch((e) => { if (!/changes nothing/.test(e.message)) throw e; });
+      }
+      return text({ colors: (await load(env, uid, row.id)).doc.colors ?? {}, frames: rows.length, repainted: painted });
+    } },
   { name: "share_link", description: "Publish the scene: a link anyone can watch (no account), always playing its latest version. unpublish: true takes the link down (it stops working). The user can also do both from Share in the editor.", inputSchema: obj({ scene: SCENE, unpublish: { type: "boolean" } }),
     run: async (a, { env, uid, origin }) => {
       const row = await load(env, uid, a.scene), [{ share } = {}] = await db(env, `scenes?id=eq.${row.id}&select=share`);

@@ -46,6 +46,15 @@ export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: t
   layer("text", { id: "title", name: "Title", text: "Bounce", size: 36, x: 320, y: 50, w: 0, h: 0, fill: "#1a1a1a" }),
 ] });
 // A document from outside (a share link, local storage): only what the editor knows, images only as data URLs.
+export const VAR = /^[a-zA-Z][\w-]{0,31}$/; // a colour variable's name
+// Colour variables: a layer with fillVar/strokeVar keeps its own hex too (so everything draws as before); setting a colour repaints the layers that use it.
+export function paintColors(d, colors) {
+  d.colors = { ...d.colors, ...colors };
+  let n = 0;
+  const paint = (L) => { if (L.fillVar && d.colors[L.fillVar] && L.fill !== d.colors[L.fillVar]) (L.fill = d.colors[L.fillVar]), n++; if (L.strokeVar && d.colors[L.strokeVar] && L.stroke !== d.colors[L.strokeVar]) (L.stroke = d.colors[L.strokeVar]), n++; };
+  d.layers.forEach(paint); for (const c of Object.values(d.components ?? {})) c.layers.forEach(paint);
+  return n;
+}
 export function clean(d) {
   if (!d || !Array.isArray(d.layers)) return null;
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
@@ -53,6 +62,8 @@ export function clean(d) {
     .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
   const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), ...(num(d.ch, 0) > num(d.h, 400) && { ch: Math.round(clamp(d.ch, 100, 20000)) }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
     layers: cleanLayers(d.layers, 150) };
+  const colors = Object.entries(d.colors && typeof d.colors === "object" ? d.colors : {}).filter(([k, v]) => VAR.test(k) && HEX.test(v)).slice(0, 64);
+  if (colors.length) out.colors = Object.fromEntries(colors); // the file's named colours: layers point at them with fillVar/strokeVar
   const comps = Object.entries(d.components && typeof d.components === "object" ? d.components : {}).slice(0, 60).filter(([, c]) => Array.isArray(c?.layers))
     .map(([id, c]) => [String(id).slice(0, 40), { name: String(c.name ?? "Component").slice(0, 60), w: num(c.w, 120), h: num(c.h, 120), layers: cleanLayers(c.layers, 80),
       ...(/^[0-9a-f-]{36}$/.test(c.lib ?? "") && { lib: c.lib, v: String(c.v ?? "").slice(0, 40) }) }]); // lib/v: from another file's library, at that version
@@ -77,7 +88,7 @@ function cleanLayers(list, max) {
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
         ...(FLOWS.includes(L.flow) && ["rect", "group"].includes(L.type) && { flow: L.flow, gap: clamp(num(L.gap, 8), 0, 1000), pad: clamp(num(L.pad, 0), 0, 1000), padY: clamp(num(L.padY, 0), 0, 1000), flowAlign: ["start", "end"].includes(L.flowAlign) ? L.flowAlign : "center", ...(L.fixW && { fixW: true }), ...(L.fixH && { fixH: true }) }),
         ...(L.growCenter && (L.flow || L.type === "instance") && { growCenter: true }),
-        ...(L.free && { free: true }),
+        ...(L.free && { free: true }), ...(VAR.test(L.fillVar) && { fillVar: L.fillVar }), ...(VAR.test(L.strokeVar) && { strokeVar: L.strokeVar }),
         ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
   const byId = new Map(out.map((L) => [L.id, L]));

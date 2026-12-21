@@ -567,6 +567,7 @@ function reparent(L, pid) { // attach without a jump: keep where it is on the ca
 }
 // ---- inspector and timeline actions ----
 export function setProp(L, p, v, type) { // an inspector field: a select applies at once, typing is one undo step per burst
+  if ((p === "fill" || p === "stroke") && L[p + "Var"]) delete L[p + "Var"]; // painted by hand: no longer linked to a named colour
   if (p === "growCenter") return snap(), setGrowCenter(doc, L, v), changed(); // without a jump
   if (type === "select" || type === "check") return snap(), p === "parent" ? reparent(L, v) : (L[p] = p === "weight" ? +v : v), changed();
   snap(L.id + p), put(L, p, v), changed();
