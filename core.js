@@ -133,9 +133,14 @@ export function toVariant(doc, I, cid) {
 }
 // still: the copy plays its component's motion up to that moment, then holds that pose (a logo in a nav: its intro, then it stays, never its exit)
 const stopAt = (ks, still) => (Number.isFinite(still) ? [...ks.filter((k) => k.t < still), { t: still, value: sample(ks, still), ease: "linear" }] : ks);
+// A hidden layer hides what's attached to it too (a hidden clip hides what it clips; a hidden part of a copy, its own parts).
+function hideKids(doc) {
+  const by = new Map(doc.layers.map((L) => [L.id, L])), off = (L) => { for (let p = L, n = 0; p && n < 30; p = by.get(p.parent), n++) if (p.hidden) return true; return false; };
+  return doc.layers.some((L) => L.hidden && doc.layers.some((K) => K.parent === L.id)) ? { ...doc, layers: doc.layers.map((L) => (!L.hidden && off(L) ? { ...L, hidden: true } : L)) } : doc;
+}
 // The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
 export function expand(doc, depth = 0) {
-  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return flow(doc);
+  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return flow(hideKids(doc));
   const layers = [];
   for (const I of doc.layers) {
     layers.push(I.type === "instance" ? { ...I, done: true } : I);

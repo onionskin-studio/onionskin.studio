@@ -133,6 +133,11 @@ async function editOne(d, a) { // one edit_layer edit, applied to the doc
     }
     if ((p === "fill" || p === "stroke") && !a.at && !L.keys[p]?.length && !a.props[p + "Var"]) delete L[p + "Var"]; // painted by hand: no longer linked
     if (p === "radii" && !v.length) { delete L.radii; continue; }
+    if (p === "overrides" && L.type === "instance") { // a part that isn't there is a mistake, not a no-op
+      const parts = (cid, pre = "", n = 0) => (d.components?.[cid]?.layers ?? []).flatMap((P) => [pre + P.id, ...(P.type === "instance" && n < 4 ? parts(P.component, `${pre}${P.id}/`, n + 1) : [])]);
+      const ok = new Set(parts(L.component)), bad = Object.keys(v).filter((k) => !ok.has(k));
+      if (bad.length) throw new Error(`${L.id} has no part ${bad.map((b) => `"${b}"`).join(", ")}. Its parts: ${[...ok].join(", ")}`);
+    }
     if (p === "growCenter") { await loadFonts(expand(d), getFont); setGrowCenter(d, L, v); continue; }
     if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
     if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
