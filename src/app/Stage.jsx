@@ -10,16 +10,31 @@ const HINT = {
 const SHADOW = "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_32px_rgb(0_0_0/0.08)]";
 
 // A frame's name above it, the same size at any zoom; drag it to move the frame, click to edit that frame.
-// The frame snaps (within 8 screen px) to the others' edges and to the 120 px gap new frames are placed with, so a board stays in tidy rows.
+// The frame snaps (within 8 screen px) to the others' edges and to the 120 px gap new frames are placed with, so a board stays in tidy rows;
+// while dragging, guides show what it snapped to: a line along the shared edge, or the gap with its size.
 const GAP = 120;
+function Guides({ g, zoom }) {
+  const t = 1 / zoom;
+  return g.map((l, i) => <div key={i} className="pointer-events-none absolute bg-rose-500" style={{ left: Math.min(l[0], l[2]), top: Math.min(l[1], l[3]), width: Math.abs(l[2] - l[0]) || t, height: Math.abs(l[3] - l[1]) || t }}>
+    {l[4] && <span className="absolute left-1/2 top-1/2 rounded bg-rose-500 px-1 text-[10px] text-white" style={{ transform: `translate(-50%, -50%) scale(${t})` }}>{l[4]}</span>}</div>);
+}
 function Label({ r, s, frames, active, drag, setDrag }) {
   const size = (q) => (q.id === s.sceneId ? [s.doc.w, s.viewH] : s.board[q.id] ? [s.board[q.id].w, s.board[q.id].h] : null);
   const snap = (dx, dy) => {
-    const [w, h] = size(r) ?? [0, 0], near = (v, c) => c.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), Infinity), tol = 8 / s.zoom;
-    const others = frames.filter((o) => o.id !== r.id && size(o)), x = r.bx + dx, y = r.by + dy;
-    const nx = near(x, others.flatMap((o) => { const [ow, oh] = size(o); return [o.bx, o.bx + ow - w, o.bx + ow + GAP, o.bx - GAP - w]; }));
-    const ny = near(y, others.flatMap((o) => { const [, oh] = size(o); return [o.by, o.by + oh - h, o.by + oh + GAP, o.by - GAP - h]; }));
-    return { dx: Math.abs(nx - x) < tol ? nx - r.bx : dx, dy: Math.abs(ny - y) < tol ? ny - r.by : dy };
+    const [w, h] = size(r) ?? [0, 0], tol = 8 / s.zoom, others = frames.filter((o) => o.id !== r.id && size(o));
+    // per axis (0: x, 1: y): the nearest candidate within reach, as { v: where the frame goes, o: the frame it lines up with, k: 0 start, 1 end, 2 gap after, 3 gap before }
+    const best = (axis, v) => { const len = axis ? h : w; let b = null;
+      for (const o of others) { const p = axis ? o.by : o.bx, ol = size(o)[axis]; [p, p + ol - len, p + ol + GAP, p - GAP - len].forEach((c, k) => Math.abs(c - v) < tol && (!b || Math.abs(c - v) < Math.abs(b.v - v)) && (b = { v: c, o, k })); }
+      return b; };
+    const sx = best(0, r.bx + dx), sy = best(1, r.by + dy), X = sx ? sx.v : r.bx + dx, Y = sy ? sy.v : r.by + dy, me = [X, Y, w, h], g = [];
+    for (const [S, axis] of [[sx, 0], [sy, 1]]) if (S) {
+      const [ow, oh] = size(S.o), o = [S.o.bx, S.o.by, ow, oh], A = axis, B = 1 - axis; // A: the snapped axis, B: across it
+      const lo = Math.min(o[B], me[B]), hi = Math.max(o[B] + o[B + 2], me[B] + me[B + 2]);
+      const at = S.k === 0 ? o[A] : S.k === 1 ? o[A] + o[A + 2] : null, mid = (Math.max(o[B], me[B]) + Math.min(o[B] + o[B + 2], me[B] + me[B + 2])) / 2;
+      const seg = at !== null ? [at, lo, at, hi] : S.k === 2 ? [o[A] + o[A + 2], mid, S.v, mid, GAP] : [S.v + me[A + 2], mid, o[A], mid, GAP];
+      g.push(A ? [seg[1], seg[0], seg[3], seg[2], seg[4]] : seg);
+    }
+    return { dx: X - r.bx, dy: Y - r.by, g };
   };
   const down = (e) => {
     e.stopPropagation(), e.currentTarget.setPointerCapture(e.pointerId);
@@ -76,6 +91,7 @@ export function Stage({ s }) {
         {frames.filter((r) => r.id !== s.sceneId && s.board[r.id]).map((r) => <Other key={r.id} r={r} d={s.board[r.id]} t={Math.min(still, s.board[r.id].duration)} drag={drag} />)}
         <LayerMenu s={s}><canvas ref={ref} width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; the corner handle scales and the top handle rotates. Double-click a path to edit its points."
           style={{ left: me.bx + at.dx, top: me.by + at.dy, width: s.doc.w, height: s.viewH }} className={`absolute max-w-none touch-none max-md:pointer-events-none rounded-sm bg-white ${SHADOW} ${frames.length > 1 ? "outline outline-2 outline-primary/60" : ""}`} /></LayerMenu>
+        {drag?.g && <Guides g={drag.g} zoom={s.zoom} />}
         {frames.length > 1 && frames.map((r) => <Label key={r.id} r={r} s={s} frames={frames} active={r.id === s.sceneId} drag={drag} setDrag={setDrag} />)}
       </div>
       <div className="absolute bottom-3 right-3 flex items-center rounded-md border bg-card/95 text-xs shadow-sm backdrop-blur max-md:hidden">{/* − / the zoom (click: fit this frame) / + / all frames */}
