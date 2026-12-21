@@ -228,25 +228,29 @@ function world(doc, L, t, depth = 0) {
   const k = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy]; // Rx · Ry, by columns
   for (let j = 0; j < 9; j += 3) { const A = k[j] * u, B = k[j + 1] * v; own.push(cz * A - sz * B, sz * A + cz * B, k[j + 2]); }
   own.push(at(L, "x", t) + px - own[0] * px - own[3] * py, at(L, "y", t) + py - own[1] * px - own[4] * py, (at(L, "z", t) ?? 0) - own[2] * px - own[5] * py);
-  const P = L.parent && depth < 20 && doc.layers.find((p) => p.id === L.parent);
+  const P = L.parent && depth < 20 && byId(doc, L.parent);
   return P ? mul3(world(doc, P, t, depth + 1), own) : own;
 }
 // How see-through it is: its own opacity times its parents' (fading a card fades its label, as in CSS and Figma).
-export function alpha(doc, L, t) { let a = 1; for (let p = L, n = 0; p && n < 20; p = p.parent && doc.layers.find((x) => x.id === p.parent), n++) a *= clamp(at(p, "opacity", t), 0, 1); return a; }
+export function alpha(doc, L, t) { let a = 1; for (let p = L, n = 0; p && n < 20; p = p.parent && byId(doc, p.parent), n++) a *= clamp(at(p, "opacity", t), 0, 1); return a; }
 // The page's camera is the one attached to nothing; a camera attached to a layer (a clipping card, a component's main) is that layer's own:
 // it moves only what else is attached there, looking at its point with the layer's centre as the middle of its shot (a shot inside a card)
-const camera = (doc) => doc.layers.find((L) => L.type === "camera" && !L.hidden && !L.parent);
-const parentOf = (doc, L) => L.parent && doc.layers.find((p) => p.id === L.parent);
+const camera = (doc) => cams(doc).find((L) => !L.hidden && !L.parent);
+// A layer by id without scanning the list (it runs for every layer's every ancestor, every frame): an index per layers array, rebuilt when it no longer matches
+const IDX = new WeakMap();
+const byId = (doc, id) => { let m = IDX.get(doc.layers), i = m?.get(id); if (i === undefined || doc.layers[i]?.id !== id) IDX.set(doc.layers, (m = new Map(doc.layers.map((L, j) => [L.id, j])))), (i = m.get(id)); return i === undefined ? undefined : doc.layers[i]; };
+const parentOf = (doc, L) => L.parent && byId(doc, L.parent);
+const CAMS = new WeakMap(), cams = (doc) => { let c = CAMS.get(doc.layers); if (!c || c.n !== doc.layers.length) CAMS.set(doc.layers, (c = { n: doc.layers.length, list: doc.layers.filter((L) => L.type === "camera") })); return c.list; };
 function view(doc, L, t) { // the layer in the camera's view: the camera orbits about the point it looks at, which lands mid-canvas
   const C = !doc.flat && camera(doc); // flat: the whole page of a scrolling frame, as laid out (no page camera)
   let m = world(doc, L, t);
   if (L.type !== "camera") for (let A = parentOf(doc, L), n = 0; A && n < 20; A = parentOf(doc, A), n++) {
-    const K = doc.layers.find((k) => k.type === "camera" && !k.hidden && k.parent === A.id);
+    const K = cams(doc).find((k) => !k.hidden && k.parent === A.id);
     if (!K) continue;
     const a = world(doc, A, t), k = world(doc, K, t), s = at(K, "scale", t);
     m = chain(T3(a[9], a[10], a[11]), S3(s, s), R3("z", -at(K, "rotation", t)), T3(-k[9], -k[10], -k[11]), m);
   }
-  let top = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === top.parent)); n++) top = P;
+  let top = L; for (let n = 0, P; n < 20 && (P = top.parent && byId(doc, top.parent)); n++) top = P;
   // fixed: it ignores the camera (a caption or wordmark over a moving scene)
   return !C || top.fixed ? m : chain(T3(doc.w / 2, doc.h / 2, at(C, "z", t) ?? 0), S3(at(C, "scale", t), at(C, "scale", t)), R3("z", -at(C, "rotation", t)), R3("x", -(at(C, "rx", t) ?? 0)), R3("y", -(at(C, "ry", t) ?? 0)), T3(-at(C, "x", t), -at(C, "y", t), 0), m);
 }
@@ -275,7 +279,7 @@ export function outline(doc, L, t) {
 // What to draw, back to front: by the depth of each layer's top ancestor (so a character keeps its own stacking), then the list order; nothing behind the camera.
 export function order(doc, t) {
   if (!doc.layers.some((L) => L.type === "camera" || L.z || L.rx || L.ry || L.keys.z || L.keys.rx || L.keys.ry)) return doc.layers.filter((L) => !L.hidden && L.type !== "instance" && L.type !== "group"); // flat: the list order (groups and instances draw through their parts)
-  const D = perspective(doc), zs = new Map(), z = (L) => zs.get(L) ?? zs.set(L, view(doc, L, t)[11]).get(L), top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = doc.layers.find((p) => p.id === R.parent)); n++) R = P; return R; };
+  const D = perspective(doc), zs = new Map(), z = (L) => zs.get(L) ?? zs.set(L, view(doc, L, t)[11]).get(L), top = (L) => { let R = L; for (let n = 0, P; n < 20 && (P = R.parent && byId(doc, R.parent)); n++) R = P; return R; };
   return doc.layers.map((L, i) => ({ L, i })).filter(({ L }) => !L.hidden && !["camera", "instance", "group"].includes(L.type) && z(L) < D - 1).map((o) => ({ ...o, z: z(top(o.L)) })).sort((a, b) => a.z - b.z || a.i - b.i).map((o) => o.L);
 }
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
