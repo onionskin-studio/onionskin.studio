@@ -10,7 +10,7 @@
 <meta property="og:url" content="https://onionskin.studio/">
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css?v=19">
+<link rel="stylesheet" href="/site.css?v=20">
 <script>
 if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
 </script>
@@ -110,26 +110,52 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
   </section>
 
   <section class="band" id="systems" aria-labelledby="systems-h">
-    <div class="wrap split">
-      <figure class="demo live">
-        <picture><source srcset="/embed/l624z1wx0o?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/l624z1wx0o" width="1440" height="900" loading="lazy" alt="A landing page built from the Onionskin design system, scrolling: its nav stays put while the hero, features, charts and pricing pass by."></picture>
-      </figure>
-      <div>
-        <h2 id="systems-h">Design systems that already move</h2>
-        <p>Start from a whole system: foundations, components with variants, and a wireframe landing page, each with its own motion. Use one and it becomes your file to change.</p>
-        <ul class="chips" aria-label="Design systems in the marketplace">
-          <li>shadcn/ui <span>the full catalog, 72 components</span></li>
-          <li>Neutral <span>after shadcn/ui</span></li>
-          <li>Material <span>after Material 3</span></li>
-          <li>Carbon <span>after IBM Carbon</span></li>
-          <li>Primer <span>after GitHub Primer</span></li>
-          <li>Radix Dark <span>after Radix</span></li>
-          <li>Ember <span>after LightSprint</span></li>
-          <li>Onionskin <span>the house style</span></li>
-        </ul>
-        <div class="ctas"><a class="btn" href="/app?market">Browse the marketplace</a></div>
+    <div class="wrap">
+      <h2 id="systems-h">Design systems that already move</h2>
+      <p>Start from a whole system: foundations, components with variants, and a wireframe page, each with its own motion. Use one and it becomes your file to change.</p>
+    </div>
+    <div class="carousel" role="region" aria-roledescription="carousel" aria-label="Design systems in the marketplace">
+      <ul class="slides" tabindex="0">
+        <li class="slide" aria-roledescription="slide" aria-label="1 of 8: shadcn/ui">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/0qvhelw3me?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/0qvhelw3me" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>shadcn/ui</strong> <span>the full catalog, 72 components</span> <span class="what">a dashboard, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="2 of 8: Neutral">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/tmdtc2fjiv?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/tmdtc2fjiv" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Neutral</strong> <span>after shadcn/ui</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="3 of 8: Material">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/l6poo4lvhj?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/l6poo4lvhj" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Material</strong> <span>after Material 3</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="4 of 8: Carbon">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/sc4ssbu890?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/sc4ssbu890" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Carbon</strong> <span>after IBM Carbon</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="5 of 8: Primer">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/n4c3ghpak1?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/n4c3ghpak1" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Primer</strong> <span>after GitHub Primer</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="6 of 8: Radix Dark">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/wnakyz70lo?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/wnakyz70lo" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Radix Dark</strong> <span>after Radix</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="7 of 8: Ember">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/aiftke7a7h?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/aiftke7a7h" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Ember</strong> <span>after LightSprint</span> <span class="what">a landing page, playing</span></p>
+        </li>
+        <li class="slide" aria-roledescription="slide" aria-label="8 of 8: Onionskin">
+          <a href="/app?market" tabindex="-1" aria-hidden="true"><picture><source srcset="/embed/l624z1wx0o?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/l624z1wx0o" width="1440" height="900" loading="lazy" alt=""></picture></a>
+          <p class="cap"><strong>Onionskin</strong> <span>the house style</span> <span class="what">a landing page, playing</span></p>
+        </li>
+      </ul>
+      <div class="cnav">
+        <button type="button" class="cbtn" data-go="-1" aria-label="Previous system">&larr;</button>
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <button type="button" class="cbtn" data-go="1" aria-label="Next system">&rarr;</button>
       </div>
     </div>
+    <div class="wrap ctas center"><a class="btn primary" href="/app?market">Browse the marketplace</a></div>
   </section>
 
   <section class="band closer" aria-labelledby="go-h">
@@ -171,6 +197,21 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-co
     await fetch("https://kpdkrkqgiejeoecjeloo.supabase.co/auth/v1/logout", { method: "POST", headers: { apikey: "sb_publishable__JE7hah9M4NPYe2wKP0fsg_kO094QbW", authorization: "Bearer " + ses.access_token } }).catch(() => {});
     localStorage.removeItem(K), location.reload();
   };
+})();
+</script>
+<script>
+// The design-system carousel: snap scrolling does the swiping; buttons and dots follow it; it moves on by itself every 5 s until someone touches it (never with reduced motion)
+(() => {
+  const c = document.querySelector(".carousel"); if (!c) return;
+  const track = c.querySelector(".slides"), slides = [...track.children], dots = [...c.querySelectorAll(".dots i")];
+  const at = () => Math.round(track.scrollLeft / (slides[1].offsetLeft - slides[0].offsetLeft));
+  const go = (i) => slides[(i + slides.length) % slides.length].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest", inline: "center" });
+  let timer = 0; const stop = () => clearInterval(timer);
+  c.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => (stop(), go(at() + +b.dataset.go))));
+  const mark = () => { const i = at(); dots.forEach((d, k) => d.classList.toggle("on", k === i)); slides.forEach((s, k) => s.classList.toggle("on", k === i)); };
+  track.addEventListener("scroll", mark, { passive: true }); mark();
+  ["pointerdown", "wheel", "keydown", "focusin"].forEach((e) => c.addEventListener(e, stop, { passive: true }));
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) new IntersectionObserver(([e]) => { stop(); if (e.isIntersecting) timer = setInterval(() => go(at() + 1), 5000); }).observe(c);
 })();
 </script>
 <script src="https://ak-crit-studio-b5dxn.sprites.app/widget.js" data-site="crit-studio" data-summon="signed-out" defer></script>
