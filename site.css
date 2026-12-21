@@ -22,6 +22,10 @@ a { color: var(--acc); }
 
 .nav { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
 .nav .wrap { display: flex; align-items: center; gap: 20px; padding-block: 12px; }
+/* every logo: a squash-and-stretch pop on hover */
+@keyframes mark-pop { 25% { transform: scale(.88, 1.08); } 50% { transform: scale(1.1, .94) rotate(-6deg); } 75% { transform: scale(.97, 1.02) rotate(2deg); } }
+a:hover > .mark, a:focus-visible > .mark { animation: mark-pop .55s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { a:hover > .mark, a:focus-visible > .mark { animation: none; } }
 .nav .brand { margin-right: auto; }
 .navlink { color: var(--mute); font-weight: 600; text-decoration: none; padding: 10px 0; }
 .navlink:hover { color: var(--ink); }
@@ -66,6 +70,7 @@ footer { border-top: 1px solid var(--line); padding: 24px 0 40px; color: var(--m
 
 /* two columns: copy beside a live export */
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
+.split > * { min-width: 0; } /* a long line (the MCP URL) scrolls in its box instead of widening the page on phones */
 .demo.live img { border-width: 1px; box-shadow: 0 12px 32px #2a17501a; }
 .demo figcaption, .strip figcaption { margin-top: 10px; color: var(--mute); font-size: 14px; }
 .ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }

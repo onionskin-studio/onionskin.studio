@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import MARK from "./mark-intro.svg?raw";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
 
@@ -31,10 +32,11 @@ export function Toolbar({ s }) {
   // home: the bar lines up with the files below (max-w-6xl)
   return (
     <header className={`flex h-12 items-center gap-1 border-b bg-card ${s.home ? "px-4 sm:px-[max(2rem,calc((100%_-_72rem)/2))]" : "px-3"}`}>
-      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+      <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin.studio home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
         {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
-        <img src="/mark.svg" alt="" className="size-5" />
-        <span className={studio ? "max-md:hidden" : ""}>onionskin</span>
+        {/* the landing's intro (its canvas has room around the mark for the overshoot) */}
+        <span className="mark -m-[3.5px] block size-[27px] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: MARK }} />
+        <span className={studio ? "max-md:hidden" : ""}>onionskin<span className="font-medium text-muted-foreground">.studio</span></span>
       </a></h1>
       {studio && ( // the scene's name up top, like a file name: switch scenes or start one
         <DropdownMenu>

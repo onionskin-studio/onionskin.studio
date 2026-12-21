@@ -63,3 +63,7 @@
   body { @apply bg-background text-foreground antialiased; font-feature-settings: "cv11", "ss01"; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* every logo: a squash-and-stretch pop on hover */
+@keyframes mark-pop { 25% { transform: scale(.88, 1.08); } 50% { transform: scale(1.1, .94) rotate(-6deg); } 75% { transform: scale(.97, 1.02) rotate(2deg); } }
+a:hover > .mark, a:focus-visible > .mark { animation: mark-pop .55s ease-in-out; }
