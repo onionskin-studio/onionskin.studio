@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Onionskin: design the motion before you build it</title>
-<meta name="description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit comes back as a picture, critique is built in, and there are no call limits.">
+<meta name="description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit answers with what changed (smart guides for layout, an onion skin for motion), critique is built in, and there are no call limits.">
 <meta property="og:title" content="Onionskin: design the motion before you build it">
-<meta property="og:description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit comes back as a picture, critique is built in, and there are no call limits.">
+<meta property="og:description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit answers with what changed (smart guides for layout, an onion skin for motion), critique is built in, and there are no call limits.">
 <meta property="og:url" content="https://onionskin.studio/">
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
@@ -71,7 +71,7 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
   <section class="band" id="agents" aria-labelledby="agents-h">
     <div class="wrap">
       <h2 id="agents-h">Built for agents. They see what they build.</h2>
-      <p>Every control in the editor is a tool in the Onionskin MCP, and every edit answers with a picture of the result. Your agent works the way a designer does: change something, look, judge, fix.</p>
+      <p>Every control in the editor is a tool in the Onionskin MCP, and every edit answers with what changed: smart guides for the layout, an onion skin of the motion in numbers, and a picture when it wants one. Your agent works the way a designer does: change something, look, judge, fix.</p>
       <div class="agent">
         <figure class="strip">
           <img src="/agent-frames.png" width="1304" height="250" loading="lazy" alt="Four frames from 0.5 to 1.1 seconds: an empty revenue chart, then its bars growing in one after another until the highlighted bar lands.">
@@ -79,8 +79,8 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
         </figure>
         <ol class="term" aria-label="An agent's session, call by call">
           <li><code>critique_design</code> <span>Scores hierarchy, spacing and clarity: "the highlight bar competes with the total."</span></li>
-          <li><code>edit_layer</code> <span>Softens the other bars. Gets back a picture of the chart.</span></li>
-          <li><code>apply_motion</code> <span>Bars grow from the baseline, 40 ms apart, easing out.</span></li>
+          <li><code>edit_layer</code> <span>Softens the other bars. Smart guides confirm every bar sits on the baseline.</span></li>
+          <li><code>apply_motion</code> <span>Bars grow from the baseline. The onion skin reads back a 40 ms stagger, easing out.</span></li>
           <li><code>render_frames</code> <span>Asks for 0.5 to 1.1 s and checks the draw-in frame by frame.</span></li>
           <li><code>critique</code> <span>Round two: timing, easing, choreography. Every score 8 or more.</span></li>
           <li><code>export_css</code> <span>Takes the @keyframes and builds them into your site.</span></li>

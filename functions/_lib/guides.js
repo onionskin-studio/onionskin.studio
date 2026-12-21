@@ -8,7 +8,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 
 // Every layer's box on the canvas at time t ([x0, y0, x1, y1], a group or copy the union of its parts), and the unpacked doc.
 export function rects(doc, t = 0) {
-  const D = expand(doc), by = new Map(D.layers.map((L) => [L.id, L])), R = new Map();
+  const D = expand(doc.ch > doc.h ? { ...doc, flat: true } : doc), by = new Map(D.layers.map((L) => [L.id, L])), R = new Map();
   const grow = (id, b) => { const o = R.get(id); R.set(id, o ? [Math.min(o[0], b[0]), Math.min(o[1], b[1]), Math.max(o[2], b[2]), Math.max(o[3], b[3])] : b); }, own = new Map();
   for (const K of D.layers) {
     if (["group", "instance", "camera"].includes(K.type) || K.hidden || K.blur > 0) continue; // a blurred layer (a shadow, a glow) has no edge anyone lines up
@@ -38,7 +38,7 @@ export function guide(doc, G, id) {
   if (!L || !b) return null;
   const P = L.parent && by.get(L.parent), pb = P && R.get(P.id), out = { layer: id, name: L.name, box: { x: r1(b[0]), y: r1(b[1]), w: r1(b[2] - b[0]), h: r1(b[3] - b[1]) } };
   if (pb && P.type !== "group" && contains(pb, b)) { // a group is just its parts' union: no padding to speak of
-    out.inParent = { parent: P.id, pad: [b[1] - pb[1], pb[2] - b[2], pb[3] - b[3], b[0] - pb[0]].map(r1), dx: r1((b[0] + b[2] - pb[0] - pb[2]) / 2), dy: r1((b[1] + b[3] - pb[1] - pb[3]) / 2) };
+    out.inParent = { parent: P.id, pad: [b[1] - pb[1], pb[2] - b[2], pb[3] - b[3], b[0] - pb[0]].map(r1), dx: r1((b[0] + b[2] - pb[0] - pb[2]) / 2), dy: r1((b[1] + b[3] - pb[1] - pb[3]) / 2), ...(!D.layers.some((K) => K.id !== id && K.parent === L.parent && !K.hidden && R.get(K.id)) && { only: true }) }; // only: nothing else in it (a label in its button), so it's meant to be centred
   }
   // neighbours: the layers beside it (same parent), not the ones it sits on or that sit on it
   const sib = D.layers.filter((K) => K.id !== id && (K.parent || "") === (L.parent || "") && K.type !== "camera" && !K.hidden && R.get(K.id)).map((K) => [K, R.get(K.id)]).filter(([, s]) => !contains(s, b) && !contains(b, s));
@@ -87,12 +87,12 @@ export function guide(doc, G, id) {
   if (pb && P.type !== "group" && !contains(pb, b)) issues.push({ kind: "overflow", of: P.id, by: r1(Math.max(pb[0] - b[0], b[2] - pb[2], pb[1] - b[1], b[3] - pb[3])) });
   const off = Math.max(-b[0], -b[1], b[2] - doc.w, b[3] - (doc.ch || doc.h)); // a scrolling page is ch tall
   if (off > 0.5) issues.push({ kind: "offFrame", by: r1(off) });
-  for (const [K, s] of sib) if (span(b, "x") >= MIN && span(b, "y") >= MIN && span(s, "x") >= MIN && span(s, "y") >= MIN) { const w = Math.min(b[2], s[2]) - Math.max(b[0], s[0]), h = Math.min(b[3], s[3]) - Math.max(b[1], s[1]); if (w >= 1 && h >= 1 && Math.min(w, h) <= 2 * NEAR) issues.push({ kind: "overlap", with: K.id, by: r1(Math.min(w, h)) }); }
+  for (const [K, s] of sib) if (span(b, "x") >= MIN && span(b, "y") >= MIN && span(s, "x") >= MIN && span(s, "y") >= MIN) { const w = Math.min(b[2], s[2]) - Math.max(b[0], s[0]), h = Math.min(b[3], s[3]) - Math.max(b[1], s[1]); if (w >= 1 && h >= 1 && Math.min(w, h) <= 2 * NEAR && !(L.type === "text" && K.type === "text" && h < 3)) issues.push({ kind: "overlap", with: K.id, by: r1(Math.min(w, h)) }); }
   if (issues.length) out.issues = issues.slice(0, 4);
   return out;
 }
 
-const worth = (g) => g && (g.nearMiss || g.rhythm || g.issues || (g.inParent && (Math.abs(g.inParent.dx) >= 0.5 && Math.abs(g.inParent.dx) <= NEAR || Math.abs(g.inParent.dy) >= 0.5 && Math.abs(g.inParent.dy) <= NEAR)));
+const worth = (g) => g && (g.nearMiss || g.rhythm || g.issues || (g.inParent?.only && (Math.abs(g.inParent.dx) >= 0.5 && Math.abs(g.inParent.dx) <= NEAR || Math.abs(g.inParent.dy) >= 0.5 && Math.abs(g.inParent.dy) <= NEAR)));
 const wrapper = (G, K) => same(G.R.get(K.id), G.R.get(K.parent)); // a copy's own root: the same box as the copy
 // After an edit: the layers it changed (or added) and their parts (through a copy's root), ids as in the doc.
 export function guidesFor(doc, ids, t = 0) {

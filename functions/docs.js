@@ -27,7 +27,7 @@ const page = (css) => `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect your agent · Onionskin MCP docs</title>
-<meta name="description" content="Add the Onionskin MCP to Claude, ChatGPT, Cursor, Codex or VS Code: every editor control as a tool, a picture back after every edit, critique built in, no call limits.">
+<meta name="description" content="Add the Onionskin MCP to Claude, ChatGPT, Cursor, Codex or VS Code: every editor control as a tool, smart guides and an onion skin back after every edit, critique built in, no call limits.">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 ${css}
 </head>
@@ -39,7 +39,7 @@ ${css}
 <main class="docs wrap">
   <p class="eyebrow">Docs · MCP</p>
   <h1>Connect your agent</h1>
-  <p class="lede">Onionskin is an MCP server. Add it to your agent and it can drive every control in the editor, see a picture after every edit, and critique the motion like a director. There are no call limits: the MCP never calls a paid AI model.</p>
+  <p class="lede">Onionskin is an MCP server. Add it to your agent and it can drive every control in the editor, see every edit (smart guides for layout, an onion skin for motion, a picture when it asks), and critique the motion like a director. There are no call limits: the MCP never calls a paid AI model.</p>
   <div class="url"><code id="mcp-url">${URL_}</code><button type="button" class="btn" data-copy="mcp-url">Copy</button></div>
 
   <h2 id="setup">Set it up</h2>
