@@ -390,7 +390,8 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
     if (!on[0]) body = body.replace(`<g id="g${i}" `, `<g id="g${i}" opacity="0" `);
   });
   css += `@media (prefers-reduced-motion:reduce){[id^="${id}-"]{animation:none!important}}`;
-  const svg = wrap(doc, `<style>${css}</style>` + prefixIds(body + smil, id), ` role="img"`);
+  // clipped to the frame explicitly: WebKit (Safari) can draw CSS-animated parts of an SVG image past its edges (a page scrolling under a pinned nav peeked out above it)
+  const svg = wrap(doc, `<style>${css}</style><defs><clipPath id="${id}-frame"><rect width="${doc.w}" height="${doc.h}"/></clipPath></defs><g clip-path="url(#${id}-frame)">` + prefixIds(body + smil, id) + "</g>", ` role="img"`);
   return { svg, bytes: svg.length, layers: list.length, fps };
 }
 
