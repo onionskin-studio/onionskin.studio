@@ -326,7 +326,7 @@ export const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { traced: { group: gid, grid: `${cols}×${rows}`, cell: Math.round(cell * 100) / 100, colors: t.colors.map((c) => c.fill), layers: ids.length, ...(t.bg && { leftOut: t.bg }) } });
     } },
-  { name: "hue_wave", description: "A rainbow drift: every coloured part under a layer (a traced mark's group, say) cycles its hue round the colour wheel over the loop, offset by where it sits across, so the colour travels as a wave (like a CSS hue-rotate with a stagger). Greys, whites and blacks have no hue and stay put. Parts that should move separately need to be separate layers: trace_pixels bands splits a traced picture into strips. export_css carries it to the site.",
+  { name: "hue_wave", description: "A rainbow drift: every coloured part under a layer (a traced mark's group, say) cycles its hue round the colour wheel over the loop, so the colour travels across as a wave (like a CSS hue-rotate with a stagger). If the art has its own rainbow (a traced mark), that rainbow is what drifts, in the direction asked; flat colour gets a stagger across it (waves). Greys, whites and blacks have no hue and stay put. Parts that should move separately need to be separate layers: trace_pixels bands splits a traced picture into strips. export_css carries it to the site.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string", description: "the group (or any layer) whose coloured parts drift" }, waves: { type: "number", minimum: 0, maximum: 4, description: "how many full rainbows fit across it (default 1)" }, direction: { type: "string", enum: ["right", "left"], description: "which way the wave travels (default right)" }, cycles: { type: "number", minimum: 1, maximum: 8, description: "times round the wheel per loop (default 1)" } }, ["layer"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc), G = findLayer(d, a.layer), T = d.duration;
@@ -334,13 +334,17 @@ export const TOOLS = [
       const parts = d.layers.filter((L) => ["path", "rect", "ellipse", "text"].includes(L.type) && under(L) && L.fillType !== "none" && sat(L.fill) > 0.12);
       if (!parts.length) throw new Error(`Nothing under ${G.name} has a colour to shift (greys and whites have no hue)`);
       const gb = boundsOf(d, G.id, [0], 0), span = Math.max(1, gb[2] - gb[0]), N = 12 * Math.round(clamp(a.cycles ?? 1, 1, 8)), dir = a.direction === "left" ? -1 : 1;
-      for (const L of parts) {
-        const b = boundsOf(d, L.id, [0], 0), u = b ? ((b[0] + b[2]) / 2 - gb[0]) / span : 0, base = L.keys.fill?.[0]?.value ?? L.fill;
-        L.keys.fill = [...Array(N + 1).keys()].map((k) => ({ t: Math.round(((k * T) / N) * 1000) / 1000, value: hueShift(base, (360 * (a.cycles ?? 1) * k) / N - dir * 360 * (a.waves ?? 1) * u), ease: "linear" }));
-      }
+      const P = parts.map((L) => { const b = boundsOf(d, L.id, [0], 0); return { L, u: b ? ((b[0] + b[2]) / 2 - gb[0]) / span : 0.5, base: L.keys.fill?.[0]?.value ?? L.fill }; }).sort((p, q) => p.u - q.u);
+      // The art's own rainbow: its hue's slope across (unwrapped, least squares). If it has one, turning every hue the same way moves that rainbow:
+      // up the wheel slides a left-to-right-rising rainbow left, so pick the turn that sends it the asked way. Flat colour: a stagger across makes the wave.
+      let h = P.map((p) => hsl(p.base)[0]); for (let i = 1; i < h.length; i++) h[i] -= 360 * Math.round((h[i] - h[i - 1]) / 360);
+      const mu = P.reduce((s, p) => s + p.u, 0) / P.length, mh = h.reduce((s, x) => s + x, 0) / h.length, vu = P.reduce((s, p) => s + (p.u - mu) ** 2, 0);
+      const slope = vu > 1e-6 ? P.reduce((s, p, i) => s + (p.u - mu) * (h[i] - mh), 0) / vu : 0, own = Math.abs(slope) >= 90, turn = own ? -Math.sign(slope) * dir : 1;
+      for (const { L, u, base } of P) L.keys.fill = [...Array(N + 1).keys()].map((k) => ({ t: Math.round(((k * T) / N) * 1000) / 1000, value: hueShift(base, (turn * 360 * (a.cycles ?? 1) * k) / N - (own ? 0 : dir * 360 * (a.waves ?? 1) * u)), ease: "linear" }));
       if (!d.loop) d.loop = true;
-      const out = await save(env, row, d);
-      return brief(row, out, { drifting: parts.length, left: "greys, whites and blacks (no hue)" });
+      const spread = P.length > 1 ? P[P.length - 1].u - P[0].u : 0, out = await save(env, row, d);
+      return brief(row, out, { drifting: parts.length, travels: a.direction === "left" ? "left" : "right", by: own ? "turning the art's own rainbow" : "a hue stagger across it", left: "greys, whites and blacks (no hue)",
+        ...(spread < 0.3 && { warning: `Its coloured parts all span the same stretch (${parts.length} part${parts.length > 1 ? "s" : ""}), so every colour changes at once: nothing travels. Split it into strips first (trace_pixels bands: 8 to 16), then run hue_wave again.` }) });
     } },
   { name: "set_reference", description: "Give the scene a reference picture to work toward: the user sees it faintly behind the canvas, and both critiques put it next to the work. url: an https png, jpeg, webp or gif up to 1MB (a picture of the look the user describes); clear: true removes it.",
     inputSchema: obj({ scene: SCENE, url: { type: "string" }, clear: { type: "boolean" } }),
