@@ -89,7 +89,7 @@ function cleanLayers(list, max) {
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
         ...(FLOWS.includes(L.flow) && ["rect", "group"].includes(L.type) && { flow: L.flow, gap: clamp(num(L.gap, 8), 0, 1000), pad: clamp(num(L.pad, 0), 0, 1000), padY: clamp(num(L.padY, 0), 0, 1000), flowAlign: ["start", "end"].includes(L.flowAlign) ? L.flowAlign : "center", ...(L.fixW && { fixW: true }), ...(L.fixH && { fixH: true }) }),
         ...(L.growCenter && (L.flow || L.type === "instance") && { growCenter: true }),
-        ...(L.free && { free: true }), ...(L.type === "rect" && Array.isArray(L.radii) && L.radii.length === 4 && L.radii.every(Number.isFinite) && { radii: L.radii.map((v) => clamp(v, 0, 1000)) }), // per corner: top left, top right, bottom right, bottom left ...(VAR.test(L.fillVar) && { fillVar: L.fillVar }), ...(VAR.test(L.strokeVar) && { strokeVar: L.strokeVar }),
+        ...(L.free && { free: true }), ...(L.type === "rect" && Array.isArray(L.radii) && L.radii.length === 4 && L.radii.every(Number.isFinite) && { radii: L.radii.map((v) => clamp(v, 0, 1000)) }), ...(VAR.test(L.fillVar) && { fillVar: L.fillVar }), ...(VAR.test(L.strokeVar) && { strokeVar: L.strokeVar }), // radii: per corner (top left, top right, bottom right, bottom left); fillVar/strokeVar: the named colour it follows
         ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
   const byId = new Map(out.map((L) => [L.id, L]));

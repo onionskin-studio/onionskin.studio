@@ -211,7 +211,7 @@ function changed() {
   if (Object.keys(m).length) doc.components = { ...doc.components, ...m };
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem("onionskin:doc", JSON.stringify(doc)); } catch { toast("Couldn't save locally: the images may be too big"); } }, 300);
-  clearTimeout(cloudTimer), (cloudTimer = setTimeout(cloudSave, 600));
+  clearTimeout(cloudTimer), (cloudTimer = setTimeout(() => cloudSave().then(flushColors), 600));
   paint(), notify();
 }
 const rebuild = () => changed();
@@ -585,14 +585,33 @@ export { toggleKey, keyAt };
 export const setRadii = (L, r) => { snap(L.id + "radii"); r ? (L.radii = r.map((v) => Math.max(0, +v || 0))) : delete L.radii; changed(); };
 // Colour variables: named colours a layer's fill or stroke can follow (changing one repaints every layer linked to it)
 export const linkColor = (L, p, name) => { snap(); if (!name) delete L[p + "Var"]; else (L[p + "Var"] = name), put(L, p, doc.colors[name]); changed(); };
-export const setColor = (name, hex) => { if (!/^#[0-9a-f]{6}$/i.test(hex)) return; snap("color " + name), paintColors(doc, { [name]: hex }), changed(); };
-export const removeColor = (name) => { snap(); delete doc.colors[name]; for (const L of doc.layers) for (const p of ["fill", "stroke"]) if (L[p + "Var"] === name) delete L[p + "Var"]; changed(); }; // its layers keep the colour, unlinked
+// A colour belongs to the file: a change here reaches its other frames too (and the components drawn there), as the agent's set_colors does.
+// They go out right after the frame's own save (which may also update those frames' components), one write per frame for a burst of changes.
+let colorOut = null;
+const dropColor = (d, name) => { delete d.colors?.[name]; for (const L of [...d.layers, ...Object.values(d.components ?? {}).flatMap((c) => c.layers)]) for (const p of ["fill", "stroke"]) if (L[p + "Var"] === name) delete L[p + "Var"]; };
+function colorsEverywhere(change) {
+  const fid = fileOf()?.id;
+  if (fid) colorOut = { fid, here: sceneId, c: { ...(colorOut?.fid === fid ? colorOut.c : {}), ...change } };
+}
+async function flushColors() {
+  if (!colorOut) return;
+  const { fid, here, c } = colorOut; colorOut = null;
+  const { data } = await sb.from("scenes").select("id,doc").eq("file_id", fid).neq("id", here);
+  for (const r of data ?? []) {
+    if (!r.doc?.layers) continue;
+    const before = JSON.stringify(r.doc);
+    for (const [n, v] of Object.entries(c)) v ? paintColors(r.doc, { [n]: v }) : dropColor(r.doc, n);
+    if (JSON.stringify(r.doc) !== before) await sb.from("scenes").update({ doc: r.doc }).eq("id", r.id);
+  }
+}
+export const setColor = (name, hex) => { if (!/^#[0-9a-f]{6}$/i.test(hex)) return; snap("color " + name), paintColors(doc, { [name]: hex }), changed(), colorsEverywhere({ [name]: hex }); };
+export const removeColor = (name) => { snap(), dropColor(doc, name), changed(), colorsEverywhere({ [name]: "" }); }; // its layers keep the colour, unlinked
 export async function addColor() {
   const n = (await askFor("Name the colour (letters, digits, - or _)", ""))?.trim();
   if (!n) return;
   if (!VAR.test(n)) return toast("A colour's name starts with a letter: letters, digits, - and _ (up to 32)");
   if (doc.colors?.[n]) return toast(`There's already a colour called ${n}`);
-  const L = cur(); snap(), (doc.colors = { ...doc.colors, [n]: L && /^#[0-9a-f]{6}$/i.test(L.fill) ? L.fill : "#7b4bd6" }), changed();
+  const L = cur(), hex = L && /^#[0-9a-f]{6}$/i.test(L.fill) ? L.fill : "#7b4bd6"; snap(), (doc.colors = { ...doc.colors, [n]: hex }), changed(), colorsEverywhere({ [n]: hex });
 }
 export const setDuration = (v) => { if (!Number.isFinite(v)) return; snap(), (doc.duration = clamp(v, 0.2, 20)), (T = clamp(T, 0, doc.duration)), changed(); };
 export const simulateCur = (kind) => { // physics, baked into the selected layer's keyframes (Undo takes it back)
@@ -894,7 +913,7 @@ export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {
   if (location.pathname + location.search !== "/app?s=" + id) history.pushState(null, "", "/app?s=" + id);
-  if (sceneId && sceneId !== id) clearTimeout(cloudTimer), await cloudSave(); // the frame you're leaving keeps its last edit
+  if (sceneId && sceneId !== id) clearTimeout(cloudTimer), await cloudSave(), await flushColors(); // the frame you're leaving keeps its last edit
   (settings = home = false), notify(), await pull(id, true), await listScenes(), loadBoard(), loadLibs();
 };
 export const openSettings = () => { if (!settings) history.pushState(null, "", "/settings"); pause(), (settings = home = true), notify(); };
