@@ -19,7 +19,7 @@ const hex = (c) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0"
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 // px: RGBA bytes, cols × rows. Returns the palette and, per colour, its path data (runs of cells), centred on (0, 0), cell px each.
-export function tracePixels(px, cols, rows, { cell, maxColors = 16, skip } = {}) {
+export function tracePixels(px, cols, rows, { cell, maxColors = 16, skip, bands = 1 } = {}) { // bands: split each colour into that many vertical strips (to stagger motion across it)
   const at = (x, y) => { const i = (y * cols + x) * 4; return [px[i], px[i + 1], px[i + 2], px[i + 3]]; };
   // the background: what all four corners share (unless told), left out like transparent pixels
   const corners = [at(0, 0), at(cols - 1, 0), at(0, rows - 1), at(cols - 1, rows - 1)];
@@ -38,14 +38,16 @@ export function tracePixels(px, cols, rows, { cell, maxColors = 16, skip } = {})
   for (const p of pal) p.c = p.sum.map((v) => v / p.n);
   const grid = new Map(cells.map((k) => { let best = 0; pal.forEach((p, i) => dist(p.c, k.c) < dist(pal[best].c, k.c) && (best = i)); return [k.y * cols + k.x, best]; }));
   // runs per row, per colour, as path data (split so no path passes the editor's 8000-character limit)
-  const f = (v) => Math.round(v * 100) / 100, x0 = (-cols * cell) / 2, y0 = (-rows * cell) / 2, out = pal.map((p) => ({ fill: hex(p.c), n: p.n, d: [""] }));
+  const f = (v) => Math.round(v * 100) / 100, x0 = (-cols * cell) / 2, y0 = (-rows * cell) / 2, B = Math.max(1, Math.min(Math.round(bands), cols)), band = (x) => Math.min(B - 1, Math.floor((x * B) / cols));
+  const out = pal.map((p) => ({ fill: hex(p.c), n: p.n, bands: [...Array(B)].map(() => [""]) }));
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; ) {
     const i = grid.get(y * cols + x);
     if (i === undefined) { x++; continue; }
-    let e = x + 1; while (e < cols && grid.get(y * cols + e) === i) e++;
-    const seg = `M${f(x0 + x * cell)} ${f(y0 + y * cell)}h${f((e - x) * cell)}v${f(cell)}h${f(-(e - x) * cell)}z`, D = out[i].d;
+    let e = x + 1; while (e < cols && grid.get(y * cols + e) === i && band(e) === band(x)) e++; // a run stays in its band
+    const seg = `M${f(x0 + x * cell)} ${f(y0 + y * cell)}h${f((e - x) * cell)}v${f(cell)}h${f(-(e - x) * cell)}z`, D = out[i].bands[band(x)];
     D[D.length - 1].length + seg.length > 7900 ? D.push(seg) : (D[D.length - 1] += seg);
     x = e;
   }
+  for (const o of out) o.d = o.bands.flatMap((D, b) => D.filter(Boolean).map((d) => ({ d, band: b }))); // one path per (band, part)
   return { bg: bg && hex(bg), colors: out.filter((o) => o.n).sort((a, b) => b.n - a.n) };
 }
