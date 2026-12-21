@@ -150,28 +150,28 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 600px) { .tools > div { grid-template-columns: 1fr; } }
 /* closer: "move" hops (squash and stretch, made in Onionskin: "Closer: move hops"), and Pip walks by ("Closer: Pip walks by") */
 .hop { display: inline-block; transform-origin: 50% 85%; margin-inline: .12em; } /* room for the squash, so it never touches its neighbours */
-.hop.go, .hop:hover { animation: hop-y 1.2s linear, hop-r 1.2s linear, hop-s 1.2s linear; }
+.hop.go { animation: hop-y 5s linear infinite, hop-r 5s linear infinite, hop-s 5s linear infinite; } /* the 1.2s hop, then a rest: it hops every 5s */
 @keyframes hop-y {
   0% { translate: 0 0; animation-timing-function: ease-out; }
-  10% { translate: 0 0; animation-timing-function: cubic-bezier(0.2,0.6,0.35,1); }
-  31.67% { translate: 0 -.57em; animation-timing-function: cubic-bezier(0.55,0,0.85,0.4); }
-  48.33%, 100% { translate: 0 0; }
+  2.4% { translate: 0 0; animation-timing-function: cubic-bezier(0.2,0.6,0.35,1); }
+  7.6% { translate: 0 -.57em; animation-timing-function: cubic-bezier(0.55,0,0.85,0.4); }
+  11.6%, 100% { translate: 0 0; }
 }
 @keyframes hop-r {
-  0%, 10% { rotate: 0deg; animation-timing-function: ease-out; }
-  31.67% { rotate: -3deg; animation-timing-function: ease-in; }
-  51.67%, 100% { rotate: 0deg; }
+  0%, 2.4% { rotate: 0deg; animation-timing-function: ease-out; }
+  7.6% { rotate: -3deg; animation-timing-function: ease-in; }
+  12.4%, 100% { rotate: 0deg; }
 }
 @keyframes hop-s {
   0% { scale: 1 1; animation-timing-function: ease-out; }
-  10% { scale: 1.14 .86; animation-timing-function: ease-out; }
-  16.67% { scale: .88 1.14; animation-timing-function: ease-in-out; }
-  31.67% { scale: .98 1.02; animation-timing-function: ease-in; }
-  45% { scale: .9 1.1; animation-timing-function: ease-out; }
-  51.67% { scale: 1.12 .88; animation-timing-function: ease-in-out; }
-  63.33% { scale: .96 1.04; animation-timing-function: ease-in-out; }
-  75%, 100% { scale: 1 1; }
+  2.4% { scale: 1.14 .86; animation-timing-function: ease-out; }
+  4% { scale: .88 1.14; animation-timing-function: ease-in-out; }
+  7.6% { scale: .98 1.02; animation-timing-function: ease-in; }
+  10.8% { scale: .9 1.1; animation-timing-function: ease-out; }
+  12.4% { scale: 1.12 .88; animation-timing-function: ease-in-out; }
+  15.2% { scale: .96 1.04; animation-timing-function: ease-in-out; }
+  18%, 100% { scale: 1 1; }
 }
 section.closer { padding-bottom: 0; }
 .walker { display: block; width: 100%; max-width: 1440px; height: clamp(120px, 14vw, 200px); margin: 16px auto 0; object-fit: cover; }
-@media (prefers-reduced-motion: reduce) { .hop.go, .hop:hover { animation: none; } .walker { display: none; } section.closer { padding-bottom: 72px; } }
+@media (prefers-reduced-motion: reduce) { .hop.go { animation: none; } .walker { display: none; } section.closer { padding-bottom: 72px; } }
