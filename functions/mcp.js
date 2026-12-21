@@ -77,10 +77,12 @@ async function save(env, row, doc) { // the database keeps the doc before as an 
   for (let n = 0, more = true; more && n < 5; n++) { more = false; for (const c of Object.values(m)) for (const L of c.layers) if (L.type === "instance" && d.components?.[L.component] && !m[L.component]) (m[L.component] = d.components[L.component]), (more = true); } // what a main holds copies of (and what those hold) travels with it // a main's edit reaches its copies here, and below on the file's other pages
   if (JSON.stringify(d) === JSON.stringify(row.doc)) throw new Error("That changes nothing in the scene");
   await db(env, "rpc/scene_save", { method: "POST", body: JSON.stringify({ sid: row.id, uid: row.user_id, new_doc: d }) });
+  // a published scene's stored embed is now stale: drop it, and /embed renders the new one on its next visit
+  await db(env, `embeds?scene_id=eq.${row.id}`, { method: "DELETE" });
   if (Object.keys(m).length && JSON.stringify(m) !== JSON.stringify(mainsOf(clean(row.doc) ?? { layers: [] })) && row.file_id)
     for (const o of await db(env, `scenes?file_id=eq.${row.file_id}&id=neq.${row.id}&user_id=eq.${row.user_id}&select=id,doc`)) {
       const c = { ...o.doc?.components, ...m };
-      if (o.doc && JSON.stringify(c) !== JSON.stringify(o.doc.components)) await db(env, `scenes?id=eq.${o.id}`, { method: "PATCH", body: JSON.stringify({ doc: { ...o.doc, components: c } }) });
+      if (o.doc && JSON.stringify(c) !== JSON.stringify(o.doc.components)) await db(env, `scenes?id=eq.${o.id}`, { method: "PATCH", body: JSON.stringify({ doc: { ...o.doc, components: c } }) }), await db(env, `embeds?scene_id=eq.${o.id}`, { method: "DELETE" });
     }
   return d;
 }
