@@ -9,6 +9,7 @@ import { SIMS, simulate, reach } from "../physics.js";
 import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
 import { Resvg, initWasm } from "./_lib/resvg.mjs";
+import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
 import wasm from "./_lib/resvg.wasm";
 import font from "./_lib/inter700.bin";
 
@@ -235,6 +236,9 @@ export const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { simulated: a.kind, layer: L.id, tracks: Object.fromEntries(changed.map((p) => [p, out.layers.find((x) => x.id === L.id).keys[p]?.length ?? 0])) });
     } },
+  { name: "check_layout", description: "Smart guides for a whole frame, as numbers (no picture): every layer with something to fix: a near miss (an edge or centre a few px off a neighbour's, or off a centre line its neighbours share), uneven gaps in a row or column, overflow past its parent, overlap, off the frame. Each record: layer, box, inParent (padding and how far off its parent's centre), nearMiss, gaps, rhythm, issues. A part of a copy (\"copy/part\") is fixed in its component. Run it before a critique, and after a batch of edits.",
+    inputSchema: obj({ scene: SCENE, at: { type: "number", description: "seconds; default 0" } }), outputSchema: obj({ guides: { type: "array", items: GUIDE_SCHEMA } }), annotations: RO,
+    run: async (a, { env, uid }) => { const { doc } = await load(env, uid, a.scene); await loadFonts(expand(doc), getFont); const guides = checkLayout(doc, clamp(+a.at || 0, 0, doc.duration)); return Object.assign(text(guides.length ? { guides } : "Nothing to fix: no near misses, uneven gaps, overflow or overlap."), { structured: { guides } }); } },
   { name: "set_reference", description: "Give the scene a reference picture to work toward: the user sees it faintly behind the canvas, and both critiques put it next to the work. url: an https png, jpeg, webp or gif up to 1MB (a picture of the look the user describes); clear: true removes it.",
     inputSchema: obj({ scene: SCENE, url: { type: "string" }, clear: { type: "boolean" } }),
     run: async (a, { env, uid }) => {
@@ -544,7 +548,8 @@ export const TOOLS = [
     } },
 ];
 
-// Editing tools answer with a picture of the result: a still where the edit was made, or a few frames when the motion changed.
+// Editing tools answer with what they did: in a ui scene, smart guides for the layers changed (numbers, no rendering; look: true adds a picture),
+// otherwise a picture of the result: a still where the edit was made, or a few frames when the motion changed.
 const SHOW = new Set(["simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
@@ -566,15 +571,36 @@ export async function onRequestPost({ request, env }) {
   if (msg.method !== "tools/call") return reply(msg.id, { error: { code: -32601, message: "Method not found" } });
   const tool = TOOLS.find((t) => t.name === msg.params?.name);
   if (!tool) return reply(msg.id, { error: { code: -32602, message: `Unknown tool ${msg.params?.name}` } });
-  const args = msg.params.arguments ?? {};
+  const { look, snap, ...args } = msg.params.arguments ?? {};
   try {
+    const before = SHOW.has(tool.name) && tool.name !== "new_scene" ? await load(env, uid, args.scene).then((r) => r.doc, () => null) : null;
     const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
-    if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async ({ doc: d }) => { // let the agent see what it just did
+    let structured = content.structured ?? (SHOW.has(tool.name) ? { guides: [] } : undefined); // a tool with an outputSchema always answers with it
+    if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
+      let d = row.doc;
       const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
-      content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`), ...fontNote(d));
+      if (d.ui) { // smart guides: the layers this edit changed or added, measured
+        await loadFonts(expand(d), getFont);
+        const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), ids = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id).slice(0, 12);
+        let guides = guidesFor(d, ids, times[0]), snapped = [];
+        if (snap && (snapped = snapMoves(d, guides)).length) {
+          const by = new Map(snapped.map((m) => [m.layer, m]));
+          d = { ...d, layers: d.layers.map((L) => (by.has(L.id) ? { ...L, x: r2(L.x + by.get(L.id).dx), y: r2(L.y + by.get(L.id).dy) } : L)) };
+          await save(env, row, d), (guides = guidesFor(d, ids, times[0]));
+        }
+        structured = { guides, ...(snapped.length && { snapped }) };
+        content.push(...text(structured));
+      } else structured = { guides: [] };
+      if (!d.ui || look) content.push({ type: "image", data: await filmstrip(d, times, motion ? 320 : 640), mimeType: "image/png" }, ...text(`The scene now, at ${times.join(", ")}s.`));
+      content.push(...fontNote(d));
     }, () => {});
-    return reply(msg.id, { result: { content } });
+    return reply(msg.id, { result: { content, ...(structured && { structuredContent: structured }) } });
   }
   catch (e) { return reply(msg.id, { result: { content: text(e.message || "Something went wrong"), isError: true } }); }
+}
+const r2 = (v) => Math.round(v * 100) / 100;
+for (const t of TOOLS) if (SHOW.has(t.name) && t.inputSchema.properties) {
+  Object.assign(t.inputSchema.properties, { look: { type: "boolean", description: "in a ui scene, also answer with a picture (edits there answer with smart guides, as numbers)" }, snap: { type: "boolean", description: "in a ui scene, move a layer that ends up a few px off a guide (a neighbour's edge or centre, or its parent's centre) onto it" } });
+  t.outputSchema = obj({ guides: { type: "array", items: GUIDE_SCHEMA }, snapped: { type: "array", items: { type: "object", properties: { layer: { type: "string" }, dx: { type: "number" }, dy: { type: "number" }, to: { type: "object" } } } } });
 }
 export const onRequestGet = () => new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });
