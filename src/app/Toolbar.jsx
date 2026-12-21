@@ -35,7 +35,7 @@ export function Toolbar({ s }) {
       <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin.studio home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
         {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
         {/* the landing's intro (its canvas has room around the mark for the overshoot) */}
-        <span className="mark -m-[3.5px] block size-[27px] [&>svg]:size-full" dangerouslySetInnerHTML={{ __html: MARK }} />
+        <span className="mark -m-[3.5px] block size-[27px] [&>svg]:size-full [&>svg]:overflow-visible" dangerouslySetInnerHTML={{ __html: MARK }} />
         <span className={studio ? "max-md:hidden" : ""}>onionskin<span className="font-medium text-muted-foreground">.studio</span></span>
       </a></h1>
       {studio && ( // the scene's name up top, like a file name: switch scenes or start one
