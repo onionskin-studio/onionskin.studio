@@ -82,8 +82,8 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* the agent's session, call by call */
 .agent { display: grid; gap: 20px; margin-bottom: 40px; }
 .term { list-style: none; margin: 0; padding: 12px 8px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--ink); color: #f4f1ec; border-radius: 16px; counter-reset: call; }
-.term li { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 10px 20px; align-content: start; counter-increment: call; }
-.term li::before { content: counter(call); color: #8f8a84; font: 500 13px/1.9 ui-monospace, Menlo, monospace; }
+.term li { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 10px 20px; align-content: start; align-items: baseline; counter-increment: call; } /* the number sits on the call name's baseline */
+.term li::before { content: counter(call); color: #8f8a84; font: 500 13px ui-monospace, Menlo, monospace; }
 .term code { color: #cdbbf2; }
 .term span { grid-column: 2; color: #bdb8b1; font-size: 15px; }
 .strip { margin: 0; }
