@@ -76,6 +76,7 @@ function cleanLayers(list, max) {
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
         ...(FLOWS.includes(L.flow) && ["rect", "group"].includes(L.type) && { flow: L.flow, gap: clamp(num(L.gap, 8), 0, 1000), pad: clamp(num(L.pad, 0), 0, 1000), padY: clamp(num(L.padY, 0), 0, 1000), flowAlign: ["start", "end"].includes(L.flowAlign) ? L.flowAlign : "center", ...(L.fixW && { fixW: true }), ...(L.fixH && { fixH: true }) }),
+        ...(L.growCenter && (L.flow || L.type === "instance") && { growCenter: true }),
         ...(L.free && { free: true }),
         ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
@@ -138,7 +139,8 @@ export function expand(doc, depth = 0) {
 
 // ---- auto layout: a rect or group with flow lines up what's attached to it (a row or a column, gap apart, padded) and hugs it, like Figma's ----
 // So a button grows with its label, in its main and in every copy (each copy's own text). free: a part it leaves where it is (a ripple, a shine).
-// fixW/fixH: that side keeps its size (cards in a row, all one height). It grows right and down from its top-left corner, like Figma's, unless a layout places it.
+// fixW/fixH: that side keeps its size (cards in a row, all one height). It grows right and down from its top-left corner, like Figma's, unless a layout places it,
+// or growCenter (on it, or on the copy it's the top of) keeps its centre: a centred button stays centred whatever its label.
 // Parts are placed by their rest x/y; their x/y keys move with them, so motion still plays from the new place.
 export const FLOWS = ["row", "col"];
 function flow(doc) {
@@ -161,7 +163,8 @@ function flow(doc) {
     const w0 = P.w, h0 = P.h;
     if (!P.fixW) P.w = Math.round(row ? main + 2 * P.pad : cross + 2 * P.pad);
     if (!P.fixH) P.h = Math.round(row ? cross + 2 * P.padY : main + 2 * P.padY);
-    if (!placed(P)) move(P, "x", P.x + (P.w - w0) / 2), move(P, "y", P.y + (P.h - h0) / 2);
+    const I = byId.get(P.parent), centre = P.growCenter || (I?.type === "instance" && I.growCenter);
+    if (!placed(P) && !centre) move(P, "x", P.x + (P.w - w0) / 2), move(P, "y", P.y + (P.h - h0) / 2);
     let at = -(row ? P.w / 2 - P.pad : P.h / 2 - P.padY);
     items.forEach((L, i) => {
       const [w, h] = sz[i], [m, c] = row ? [w, h] : [h, w], room = row ? P.h / 2 - P.padY : P.w / 2 - P.pad;
@@ -183,6 +186,13 @@ export function boundsOf(doc, id, times = [0], pad = 24) {
   }
   if (!xs.length) return null;
   return [Math.max(0, Math.min(...xs) - pad), Math.max(0, Math.min(...ys) - pad), Math.min(doc.w, Math.max(...xs) + pad), Math.min(doc.h, Math.max(...ys) + pad)].map(Math.round);
+}
+// Grow from centre on or off without a jump: the layer moves so its box stays where it was (needs its fonts loaded).
+export function setGrowCenter(doc, L, on) {
+  const c = (b) => b && [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], b0 = c(boundsOf(doc, L.id, [0], 0));
+  on ? (L.growCenter = true) : delete L.growCenter;
+  const b1 = c(boundsOf(doc, L.id, [0], 0));
+  if (b0 && b1) for (const [i, p] of [[0, "x"], [1, "y"]]) { const d = b0[i] - b1[i]; if (Math.abs(d) < 0.01) continue; L[p] += d; if (L.keys?.[p]) L.keys[p] = L.keys[p].map((k) => ({ ...k, value: k.value + d })); }
 }
 export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
 

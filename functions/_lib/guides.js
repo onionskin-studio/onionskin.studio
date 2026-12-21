@@ -51,11 +51,15 @@ export function guide(doc, G, id) {
     for (const [e, off] of offs) if (Math.abs(off) >= 1 && Math.abs(off) <= NEAR) miss.push({ with: K.id, edge: e, off: r1(off) });
   }
   for (const ax of ["x", "y"]) { // a centre line two or more neighbours share (a centred hero): off it by a little is a slip
-    const lines = new Map();
+    const o = ax2[ax], lines = new Map(), boxOf = Object.fromEntries(sib.map(([K, s]) => [K.id, s]));
     for (const [K, s] of sib) if (span(s, ax) >= MIN && span(s, ax) < (ax === "x" ? doc.w : doc.ch || doc.h) * 0.98) { const c = Math.round(at(s, ax, 0.5) * 2) / 2; lines.set(c, [...(lines.get(c) ?? []), K.id]); }
-    const c = at(b, ax, 0.5), best = [...lines].filter(([v, ids]) => ids.length >= 2 && Math.abs(c - v) >= 1 && Math.abs(c - v) <= (ax === "x" ? 48 : 2 * NEAR)).sort((p, q) => Math.abs(c - p[0]) - Math.abs(c - q[0]))[0];
-    const edged = sib.some(([, s]) => Math.abs(at(s, ax, 0) - at(b, ax, 0)) < 0.5 || Math.abs(at(s, ax, 1) - at(b, ax, 1)) < 0.5); // lined up by an edge instead: left-aligned, not centred
-    if (best && !edged && ![...lines].some(([v, ids]) => ids.length >= 2 && Math.abs(c - v) < 1)) miss.push({ with: best[1].slice(0, 3).join(","), edge: ax === "x" ? "centerX" : "centerY", off: r1(c - best[0]), line: best[0] });
+    // side by side with others (two buttons in a row): it's the row that's centred, not each
+    const row = [b, ...sib.map(([, s]) => s).filter((s) => at(s, o, 0) < at(b, o, 1) && at(s, o, 1) > at(b, o, 0) && span(s, ax) < (ax === "x" ? doc.w : doc.ch || doc.h) * 0.98)];
+    const u = row.reduce((p, q) => [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])]), c = at(u, ax, 0.5);
+    const covers = (ids) => { const m = ids.map((id) => boxOf[id]); return Math.min(...m.map((s) => at(s, ax, 0))) <= at(u, ax, 0) + 1 && Math.max(...m.map((s) => at(s, ax, 1))) >= at(u, ax, 1) - 1; }; // the line's layers span over it: it's in their column
+    const best = [...lines].filter(([v, ids]) => ids.length >= 2 && covers(ids) && Math.abs(c - v) >= 1 && Math.abs(c - v) <= (ax === "x" ? 160 : 2 * NEAR)).sort((p, q) => Math.abs(c - p[0]) - Math.abs(c - q[0]))[0];
+    const edged = sib.some(([, s]) => Math.abs(at(s, ax, 0) - at(u, ax, 0)) < 0.5 || Math.abs(at(s, ax, 1) - at(u, ax, 1)) < 0.5); // lined up by an edge instead: left-aligned, not centred
+    if (best && !edged && ![...lines].some(([v, ids]) => ids.length >= 2 && Math.abs(c - v) < 1)) miss.push({ with: best[1].slice(0, 3).join(","), edge: ax === "x" ? "centerX" : "centerY", off: r1(c - best[0]), line: best[0], ...(row.length > 1 && { asRow: true }) });
   }
   if (miss.length) out.nearMiss = miss.sort((p, q) => Math.abs(p.off) - Math.abs(q.off)).slice(0, 4);
   const gap = (dir) => { // to the nearest neighbour on that side whose span overlaps it
@@ -119,7 +123,7 @@ export const GUIDE_SCHEMA = { type: "object", properties: {
   layer: { type: "string" }, name: { type: "string" },
   box: { type: "object", description: "on the canvas, px", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } } },
   inParent: { type: "object", description: "pad: [top, right, bottom, left] inside the parent; dx/dy: its centre minus the parent's (0 = centred)", properties: { parent: { type: "string" }, pad: { type: "array", items: { type: "number" } }, dx: { type: "number" }, dy: { type: "number" } } },
-  nearMiss: { type: "array", description: `an edge or centre within ${NEAR}px of a neighbour's but not on it, or up to 48px off a vertical centre line (12px off a horizontal one) two or more neighbours share (line: where it is); off: how far (move by -off to align)`, items: { type: "object", properties: { with: { type: "string" }, edge: { type: "string" }, off: { type: "number" } } } },
+  nearMiss: { type: "array", description: `an edge or centre within ${NEAR}px of a neighbour's but not on it, or up to 160px off a vertical centre line (12px off a horizontal one) two or more neighbours share (line: where it is; asRow: it and what's beside it are off together, move them as one); off: how far (move by -off to align)`, items: { type: "object", properties: { with: { type: "string" }, edge: { type: "string" }, off: { type: "number" } } } },
   gaps: { type: "object", description: "to the nearest neighbour on each side, px", additionalProperties: { type: "object", properties: { with: { type: "string" }, gap: { type: "number" } } } },
   rhythm: { type: "array", description: "a row or column of 3+ whose gaps differ; odd: the index of the gap that's off", items: { type: "object", properties: { axis: { type: "string" }, layers: { type: "array", items: { type: "string" } }, gaps: { type: "array", items: { type: "number" } }, odd: { type: "number" } } } },
   issues: { type: "array", description: "overflow (past its parent), offFrame, overlap (with a neighbour); by: px", items: { type: "object", properties: { kind: { type: "string" }, with: { type: "string" }, of: { type: "string" }, by: { type: "number" } } } },

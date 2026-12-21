@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -550,7 +550,7 @@ export const componentFromSelection = () => { const L = more.length ? group() : 
 
 // ---- inspector ----
 export const ONLY = { text: (L) => L.type === "text", box: (L) => (!L.flow || L.fixH) && !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : (!L.flow || L.fixW) && !["path", "camera", "instance", "group"].includes(L.type)),
-  flows: (L) => ["rect", "group"].includes(L.type), flowing: (L) => !!L.flow, inflow: (L) => !!doc.layers.find((P) => P.id === L.parent)?.flow, path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+  flows: (L) => ["rect", "group"].includes(L.type), flowing: (L) => !!L.flow, hugs: (L) => !!L.flow || L.type === "instance", inflow: (L) => !!doc.layers.find((P) => P.id === L.parent)?.flow, path: (L) => L.type === "path", rect: (L) => L.type === "rect",
   nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera" && !x.parent), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
@@ -558,7 +558,7 @@ export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "sele
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
   ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"],
-  ["flow", "Direction", "select", "flows"], ["gap", "Gap", "number", "flowing"], ["pad", "Padding ↔", "number", "flowing"], ["padY", "Padding ↕", "number", "flowing"], ["flowAlign", "Align", "select", "flowing"], ["fixW", "Fixed width", "check", "flowing"], ["fixH", "Fixed height", "check", "flowing"], ["free", "Ignore auto layout", "check", "inflow"]];
+  ["flow", "Direction", "select", "flows"], ["gap", "Gap", "number", "flowing"], ["pad", "Padding ↔", "number", "flowing"], ["padY", "Padding ↕", "number", "flowing"], ["flowAlign", "Align", "select", "flowing"], ["fixW", "Fixed width", "check", "flowing"], ["fixH", "Fixed height", "check", "flowing"], ["growCenter", "Grow from centre", "check", "hugs"], ["free", "Ignore auto layout", "check", "inflow"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(ED(), L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(ED(), P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
@@ -567,6 +567,7 @@ function reparent(L, pid) { // attach without a jump: keep where it is on the ca
 }
 // ---- inspector and timeline actions ----
 export function setProp(L, p, v, type) { // an inspector field: a select applies at once, typing is one undo step per burst
+  if (p === "growCenter") return snap(), setGrowCenter(doc, L, v), changed(); // without a jump
   if (type === "select" || type === "check") return snap(), p === "parent" ? reparent(L, v) : (L[p] = p === "weight" ? +v : v), changed();
   snap(L.id + p), put(L, p, v), changed();
 }

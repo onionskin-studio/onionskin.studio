@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 import { useRef } from "react";
 
-const GROUPS = [["Layer", ["name", "parent", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur", "lens"]], ["Auto layout", ["flow", "gap", "pad", "padY", "flowAlign", "fixW", "fixH", "free"]]];
+const GROUPS = [["Layer", ["name", "parent", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur", "lens"]], ["Auto layout", ["flow", "gap", "pad", "padY", "flowAlign", "fixW", "fixH", "growCenter", "free"]]];
 const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry"]); // short numbers sit two to a row
 const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
 const FILLS = { solid: "Solid", linear: "Linear gradient", radial: "Radial gradient", none: "None (outline only)" };
