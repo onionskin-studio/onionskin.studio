@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Video, LogOut, Settings, Pencil, Redo2, Spline, Square, Type, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, LayoutGrid, Circle, Download, Plus, FilePlus2, Frame, ImagePlus, Link2, PenTool, Hand, Video, LogOut, Settings, Pencil, Redo2, Spline, Square, Type, Undo2, Pentagon, Star, Minus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -8,7 +8,7 @@ import MARK from "./mark-intro.svg?raw";
 import * as E from "@/engine";
 import { Tip } from "./Tip";
 
-const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["path", "Path", Spline]];
+const SHAPES = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["polygon", "Polygon", Pentagon], ["star", "Star", Star], ["line", "Line", Minus], ["path", "Path", Spline]];
 const run = (label, fn) => toast.promise(fn(), { loading: label, success: "Downloaded", error: (e) => e.message || "Something went wrong" });
 
 export function Toolbar({ s }) {

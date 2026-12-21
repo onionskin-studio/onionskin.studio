@@ -1,6 +1,6 @@
 import { Atom } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Component, Group, MousePointer2, Spline, Trash2, Ungroup } from "lucide-react";
+import { Component, Group, MousePointer2, Palette, Plus, Scan, Spline, Trash2, Ungroup, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -61,7 +61,18 @@ function Field({ s, L, f }) {
   else if (p === "align") control = <Pick label={label} value={L.align ?? "center"} set={set} items={E.ALIGNS.map((a) => [a, ALIGN[a]])} />;
   else if (type === "check") control = <Checkbox checked={!!L[p]} onCheckedChange={(x) => set(!!x)} aria-label={label} />;
   else if (type === "textarea") control = <LiveInput multiline value={v} onValue={set} aria-label={label} />;
-  else if (type === "color") control = <ColorInput value={v} onValue={set} label={label} />;
+  else if (type === "color") { // with colour variables: which one it follows (or none)
+    const names = Object.keys(s.doc.colors ?? {}), link = L[p + "Var"];
+    control = !names.length || !["fill", "stroke"].includes(p) ? <ColorInput value={v} onValue={set} label={label} /> : <div className="grid min-w-0 gap-1"><ColorInput value={v} onValue={set} label={label} />
+      <div className="min-w-0"><Pick label={`${label}: colour variable`} value={link ?? NONE} set={(x) => E.linkColor(L, p, x === NONE ? "" : x)} items={[[NONE, "No variable"], ...names.map((n) => [n, `Variable: ${n}`])]} /></div></div>;
+  }
+  else if (p === "radius") { // one radius, or each corner (top-left, top-right, bottom-right, bottom-left)
+    const each = <button type="button" onClick={() => E.setRadii(L, L.radii ? null : [v, v, v, v])} aria-pressed={!!L.radii} aria-label="Set each corner's radius" title="Each corner"
+      className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground"><Scan className="size-3.5" /></button>;
+    control = <div className="flex min-w-0 items-start gap-0.5">{L.radii ? <div className="grid min-w-0 flex-1 grid-cols-2 gap-0.5">{[0, 1, 3, 2].map((i) => <LiveInput key={i} number value={L.radii[i]} min={0} className="min-w-0" // laid out as the corners sit
+      onValue={(x) => E.setRadii(L, L.radii.map((y, j) => (j === i ? x : y)))} aria-label={`${["Top-left", "Top-right", "Bottom-right", "Bottom-left"][i]} corner radius`} title={["Top-left", "Top-right", "Bottom-right", "Bottom-left"][i]} />)}</div>
+      : <LiveInput number value={v} min={0} onValue={set} aria-label={label} />}{each}</div>;
+  }
   else control = <LiveInput value={v} number={type === "number"} onValue={(x) => set(p === "opacity" ? Math.min(1, Math.max(0, x)) : x)} aria-label={label}
       step={["opacity", "scale", "sx", "sy"].includes(p) ? 0.05 : 1} min={p === "opacity" ? 0 : undefined} max={p === "opacity" ? 1 : undefined}
       valid={p === "d" ? (x) => E.PATH.test(x) : undefined} className={p === "d" ? "font-mono text-xs" : undefined} />;
@@ -147,6 +158,16 @@ function FramePanel({ s }) {
         <Row label="Page height"><LiveInput number value={d.ch ?? 0} onValue={(v) => E.setFrame("ch", v)} aria-label="Page height: taller than the frame makes it scroll" title="Taller than H makes it a scrolling page (0: no scrolling)" /></Row>
         {d.ch > d.h && <p className="col-span-2 text-xs text-muted-foreground">Scrolls with the Scroll camera's Y keys. Paused, you see the whole page; playing, the screen. Set the nav to Ignore camera to keep it on top.</p>}
         <Row label="Background"><ColorInput value={d.bg} onValue={(v) => E.setFrame("bg", v)} label="Frame background" /></Row>
+      </fieldset>
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1.5 flex w-full items-center text-[11px] font-medium uppercase tracking-wider text-muted-foreground"><span className="flex-1">Colours</span>
+          <Button variant="ghost" size="icon-sm" className="-mr-1 size-6" aria-label="Add a colour variable" title="Add a colour" onClick={E.addColor}><Plus /></Button></legend>
+        {Object.entries(d.colors ?? {}).map(([n, c]) => (
+          <div key={n} className="grid grid-cols-[5.5rem_minmax(0,1fr)_1.5rem] items-center gap-1">
+            <span className="truncate text-xs text-muted-foreground" title={n}>{n}</span><ColorInput value={c} onValue={(v) => E.setColor(n, v)} label={`Colour ${n}`} />
+            <button type="button" onClick={() => E.removeColor(n)} aria-label={`Remove colour ${n}`} title="Remove (its layers keep the colour)" className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-3.5" /></button>
+          </div>))}
+        {!Object.keys(d.colors ?? {}).length && <p className="flex items-start gap-2 text-xs text-muted-foreground"><Palette className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden />Named colours: link a layer's fill or stroke to one, and changing it repaints them all.</p>}
       </fieldset>
       <p className="flex items-start gap-2 text-xs text-muted-foreground"><MousePointer2 className="mt-0.5 size-3.5 shrink-0 opacity-60" aria-hidden />Select a layer to edit it. The ◆ next to a property adds a keyframe at the playhead.</p>
     </div>

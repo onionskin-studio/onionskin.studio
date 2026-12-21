@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -232,7 +232,10 @@ export const addCamera = () => { // the page's camera; with a clipping shape or 
   const S = cur(), own = S && (S.clip || S.type === "group"), C = doc.layers.find((L) => L.type === "camera" && L.parent === (own ? S.id : ""));
   C ? select(C.id) : add(layer("camera", own ? { parent: S.id, x: 0, y: 0, w: 0, h: 0 } : { x: doc.w / 2, y: doc.h / 2, w: 0, h: 0 }));
 };
-export const addShape = (type) => (pen && penTool(false), add(layer(type, { x: doc.w / 2, y: doc.h / 2, ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
+// Shapes drawn as paths (editable point by point): a pentagon, a five-point star, a line (an outline, no fill)
+const ring = (n, inner) => [...Array(inner ? 2 * n : n).keys()].map((i, _, a) => { const t = -Math.PI / 2 + (2 * Math.PI * i) / a.length, r = inner && i % 2 ? 60 * inner : 60; return `${i ? "L" : "M"} ${+(r * Math.cos(t)).toFixed(2)} ${+(r * Math.sin(t)).toFixed(2)}`; }).join(" ") + " Z";
+const MADE = { polygon: { name: "Polygon", d: ring(5) }, star: { name: "Star", d: ring(5, 0.45) }, line: { name: "Line", d: "M -60 0 L 60 0", fillType: "none", strokeWidth: 4 } };
+export const addShape = (type) => (pen && penTool(false), add(layer(MADE[type] ? "path" : type, { x: doc.w / 2, y: doc.h / 2, ...MADE[type], ...(type === "text" && { text: "Hello", size: 48, fill: "#1a1a1a", font: "Inter", weight: 700, lineHeight: 1.2, letterSpacing: 0, align: "center", wrap: false, w: 320 }) })));
 export { FAMILIES, WEIGHTS, ALIGNS, layoutText, weightsOf };
 // ---- components ----
 export const makeComponent = (L) => (snap(), (L.component = uid()), changed(), toast(`“${L.name}” is a component: place it from Components, and changing it updates every copy`));
@@ -578,6 +581,19 @@ export function setProp(L, p, v, type) { // an inspector field: a select applies
   snap(L.id + p), put(L, p, v), changed();
 }
 export { toggleKey, keyAt };
+// Per-corner radius [top-left, top-right, bottom-right, bottom-left]; null: back to one radius for all four
+export const setRadii = (L, r) => { snap(L.id + "radii"); r ? (L.radii = r.map((v) => Math.max(0, +v || 0))) : delete L.radii; changed(); };
+// Colour variables: named colours a layer's fill or stroke can follow (changing one repaints every layer linked to it)
+export const linkColor = (L, p, name) => { snap(); if (!name) delete L[p + "Var"]; else (L[p + "Var"] = name), put(L, p, doc.colors[name]); changed(); };
+export const setColor = (name, hex) => { if (!/^#[0-9a-f]{6}$/i.test(hex)) return; snap("color " + name), paintColors(doc, { [name]: hex }), changed(); };
+export const removeColor = (name) => { snap(); delete doc.colors[name]; for (const L of doc.layers) for (const p of ["fill", "stroke"]) if (L[p + "Var"] === name) delete L[p + "Var"]; changed(); }; // its layers keep the colour, unlinked
+export async function addColor() {
+  const n = (await askFor("Name the colour (letters, digits, - or _)", ""))?.trim();
+  if (!n) return;
+  if (!VAR.test(n)) return toast("A colour's name starts with a letter: letters, digits, - and _ (up to 32)");
+  if (doc.colors?.[n]) return toast(`There's already a colour called ${n}`);
+  const L = cur(); snap(), (doc.colors = { ...doc.colors, [n]: L && /^#[0-9a-f]{6}$/i.test(L.fill) ? L.fill : "#7b4bd6" }), changed();
+}
 export const setDuration = (v) => { if (!Number.isFinite(v)) return; snap(), (doc.duration = clamp(v, 0.2, 20)), (T = clamp(T, 0, doc.duration)), changed(); };
 export const simulateCur = (kind) => { // physics, baked into the selected layer's keyframes (Undo takes it back)
   const L = cur(), d = structuredClone(doc);
