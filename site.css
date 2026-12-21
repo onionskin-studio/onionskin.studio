@@ -218,5 +218,5 @@ section.closer { padding-bottom: 0; }
 .dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .3s ease-out, background .3s; }
 .dots i.on { width: 18px; background: var(--ink); }
 .ctas.center { justify-content: center; }
-@media (max-width: 640px) { .slide .cap .what { display: none; } }
+@media (max-width: 640px) { .slides { --w: min(68vw, 300px); } .slide img { aspect-ratio: 390 / 844; } .slide .cap .what { display: none; } } /* phones: each kit's phone page */
 @media (prefers-reduced-motion: reduce) { .slide, .dots i { transition: none; } }
