@@ -28,8 +28,9 @@ export function Toolbar({ s }) {
     </DropdownMenu>
   );
   const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile), page = E.pageOf(s.sceneId);
+  // home: the bar lines up with the files below (max-w-6xl)
   return (
-    <header className="flex h-12 items-center gap-1 border-b bg-card px-3">
+    <header className={`flex h-12 items-center gap-1 border-b bg-card ${s.home ? "px-4 sm:px-[max(2rem,calc((100%_-_72rem)/2))]" : "px-3"}`}>
       <h1 className="mr-1"><a href={studio ? "/app" : "/"} aria-label={studio ? "All files" : "onionskin home"} onClick={studio ? (e) => (e.preventDefault(), E.goHome()) : undefined} className="flex items-center gap-2 text-sm font-semibold tracking-tight">
         {studio && <ChevronLeft aria-hidden className="-mr-1 size-4 md:hidden" />}
         <img src="/mark.svg" alt="" className="size-5" />
