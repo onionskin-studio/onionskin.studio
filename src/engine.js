@@ -2,13 +2,13 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
 export { askFor, sure };
 import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS, weightsOf } from "../fonts.js";
-export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer };
+export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer, variantsOf, variantProps, pickVariant };
 
 let version = 0, onion = true;
 const subs = new Set();
@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -71,7 +71,7 @@ function draw(g, t, s = 1, ghost) {
     g.transform(...m);
     g.globalAlpha = alpha(D, L, t) * (ghost ?? 1);
     if (L.blur > 0) g.filter = `blur(${L.blur * s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`; // filters work in device pixels
-    (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = L.stroke), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
+    (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = at(L, "stroke", t)), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
       const p = path2d(layoutText(doc, L).d);
       if (L.fillType !== "none") g.fill(p);
@@ -122,7 +122,8 @@ export function attach(canvas) { // the stage canvas, once React has made it
 }
 const wrapT = (t) => (doc.loop ? ((t % doc.duration) + doc.duration) % doc.duration : clamp(t, 0, doc.duration));
 function handles(L) { // the selection box's corners and handles, on the canvas
-  const m = matrix(ED(), L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
+  const D = expand(ED()); L = D.layers.find((x) => x.id === L.id) ?? L; // as drawn: auto layout sizes and places it
+  const m = matrix(D, L, T), [x0, y0, x1, y1] = lbox(L, T), corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v));
   const top = apply(m, (x0 + x1) / 2, y0), mid = apply(m, (x0 + x1) / 2, (y0 + y1) / 2), up = Math.hypot(top[0] - mid[0], top[1] - mid[1]) || 1;
   return { m, corners, top, scale: corners[2], rotate: [top[0] + ((top[0] - mid[0]) / up) * 28 * K, top[1] + ((top[1] - mid[1]) / up) * 28 * K] };
 }
@@ -233,6 +234,7 @@ export const makeComponent = (L) => (snap(), (L.component = uid()), changed(), t
 export const setStill = (L, v) => (snap(L.id + "still"), v === "" || !Number.isFinite(+v) ? delete L.still : (L.still = Math.max(0, +v)), changed());
 export const unmakeComponent = (L) => (snap(), delete L.component, changed()); // copies keep its last version
 export const placeComponent = (cid) => add(layer("instance", { component: cid, name: doc.components[cid]?.name ?? "Component", x: doc.w / 2, y: doc.h / 2, w: 0, h: 0, start: 0, overrides: {} }));
+export const setVariant = (I, cid) => (snap(), toVariant(doc, I, cid), changed());
 export function setOverride(I, id, k, v) { snap(I.id + id + k); I.overrides = { ...I.overrides, [id]: { ...I.overrides?.[id], [k]: v } }; changed(); }
 export function detach(I) { // the instance becomes plain layers: an empty group with the component's layers in it
   const C = doc.components?.[I.component];
@@ -547,14 +549,16 @@ export function ungroup(G = cur()) {
 export const componentFromSelection = () => { const L = more.length ? group() : cur(); L && !L.component && L.type !== "instance" && makeComponent(L); };
 
 // ---- inspector ----
-export const ONLY = { text: (L) => L.type === "text", box: (L) => !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : !["path", "camera", "instance", "group"].includes(L.type)), path: (L) => L.type === "path", rect: (L) => L.type === "rect",
+export const ONLY = { text: (L) => L.type === "text", box: (L) => (!L.flow || L.fixH) && !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : (!L.flow || L.fixW) && !["path", "camera", "instance", "group"].includes(L.type)),
+  flows: (L) => ["rect", "group"].includes(L.type), flowing: (L) => !!L.flow, inflow: (L) => !!doc.layers.find((P) => P.id === L.parent)?.flow, path: (L) => L.type === "path", rect: (L) => L.type === "rect",
   nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera" && !x.parent), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
 export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"]];
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"],
+  ["flow", "Direction", "select", "flows"], ["gap", "Gap", "number", "flowing"], ["pad", "Padding ↔", "number", "flowing"], ["padY", "Padding ↕", "number", "flowing"], ["flowAlign", "Align", "select", "flowing"], ["fixW", "Fixed width", "check", "flowing"], ["fixH", "Fixed height", "check", "flowing"], ["free", "Ignore auto layout", "check", "inflow"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
   const w = matrix(ED(), L, T), P = doc.layers.find((p) => p.id === pid), pm = P ? matrix(ED(), P, T) : [1, 0, 0, 1, 0, 0], [x, y] = apply(invert(pm), ...apply(w, L.px ?? 0, L.py ?? 0)).map((v, i) => v - ([L.px, L.py][i] ?? 0));
@@ -802,12 +806,12 @@ async function fromLink() {
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = null, viewer = false; // agentOn: null until we know (so the "turn it on" card doesn't flash)
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
-let mainsJSON = "";
+let mainsJSON = "", ours = []; // ours: our last saves, in their saved form
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
   if (!user || !sceneId) return;
   const j = JSON.stringify(doc);
   if (j === savedJSON) return;
-  savedJSON = j;
+  savedJSON = j, (ours = [...ours.slice(-9), JSON.stringify(clean(doc))]);
   const { error } = await sb.from("scenes").update({ doc, crit: {}, history: [], updated_at: new Date().toISOString() }).eq("id", sceneId);
   if (error) return (savedJSON = ""), toast("Couldn't save: " + error.message);
   refreshEmbed();
@@ -827,6 +831,7 @@ async function pull(id = sceneId, touch = false) { // open a scene, or take the 
   const d = clean(data?.doc);
   if (!d) return toast("Couldn't open that scene");
   const j = JSON.stringify(d), fresh = sceneId === id;
+  if (fresh && ours.includes(j)) return; // one of our own saves coming back (they can arrive late): newer edits stay
   (sceneId = id), (savedJSON = j), (mainsJSON = JSON.stringify(mainsOf(d)));
   if ((data.ref ?? null) !== (refImg?.src ?? null)) showRef(data.ref);
   if (j !== JSON.stringify(doc)) {
@@ -879,10 +884,10 @@ async function loadThumbs() { // each scene's middle frame, drawn here from its 
   thumbs = { ...thumbs }, notify();
 }
 // A new file (its first page; the database makes the file), in the project you're in.
-export const newScene = async (name, ex) => {
+export const newScene = async (name, ex, d) => {
   name = (name ?? (await askFor("Name the new file", "Untitled", { ok: "Create" })))?.trim();
   if (!name) return;
-  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id,file_id").single();
+  const { data, error } = await sb.from("scenes").insert({ name: name.slice(0, 80), doc: d ?? EXAMPLES[ex]?.doc() ?? { ...demo(), layers: [] } }).select("id,file_id").single();
   if (error) return toast(error.message);
   if (project) await sb.from("files").update({ project_id: project }).eq("id", data.file_id);
   await openScene(data.id);
@@ -947,26 +952,75 @@ const made = async (id, withPage) => { // record a create: undo takes it away, r
   record(() => unmake([id], page?.id), () => restore({ page, rows: [row] }));
 };
 // ---- libraries: a file publishes its components; other files copy them in (lib, v) and take newer versions when they're published ----
-let libs = [];
-export async function loadLibs() { const { data } = await sb.from("files").select("id,name,library").not("library", "is", null); libs = data ?? []; notify(); return libs; }
-export async function publishLibrary() {
+let libs = [], market = [], marketOpen = false; // market: the libraries listed for everyone (id = their file's)
+const libOf = (id) => libs.find((x) => x.id === id) ?? market.find((x) => x.id === id);
+export async function loadLibs() {
+  const [{ data }, m] = await Promise.all([sb.from("files").select("id,name,library").not("library", "is", null), sb.from("market").select("file_id,user_id,name,author,style,library,uses,cover:pages->0->frames->0->doc").order("uses", { ascending: false })]);
+  (libs = data ?? []), (market = (m.data ?? []).map((r) => ({ ...r, id: r.file_id }))), notify();
+  return libs;
+}
+export async function publishLibrary() { // and its marketplace listing, if it has one, takes the new version too
   const f = fileOf(), { data } = await sb.from("scenes").select("doc").eq("file_id", f.id), components = {};
   for (const r of data ?? []) { const d = clean(r.doc); if (d) Object.assign(components, mainsOf(d)); } // the file's own mains, not ones it uses from elsewhere
   if (!Object.keys(components).length) return toast("This file has no components to publish yet");
-  const { error } = await sb.from("files").update({ library: { components, at: new Date().toISOString() } }).eq("id", f.id);
-  error ? toast(error.message) : (toast(`Published ${Object.keys(components).length} components: other files can use them now`), loadLibs());
+  const library = { components, at: new Date().toISOString() }, { error } = await sb.from("files").update({ library }).eq("id", f.id);
+  if (error) return toast(error.message);
+  if (market.some((l) => l.id === f.id)) await sb.from("market").update({ library, name: f.name, pages: await pagesSnap(f, library) }).eq("file_id", f.id);
+  toast(`Published ${Object.keys(components).length} components: other files can use them now`), loadLibs();
+  return library;
+}
+// ---- the marketplace: design systems anyone can use, by style; using one makes a file of your own with all its pages ----
+export const STYLES = { minimal: "Minimal", friendly: "Friendly", corporate: "Corporate", developer: "Developer", dark: "Dark", expressive: "Expressive" };
+export const openMarket = async (on = true) => {
+  (marketOpen = on), (catalog = false), notify();
+  if (!on) return;
+  await loadLibs();
+  for (const l of market) if (l.cover && !l.img) { const d = clean({ ...l.cover, components: { ...l.library.components, ...l.cover.components } }); if (d) await fontsLoaded(d), (l.img = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, 0))); }
+  notify();
+};
+const pagesSnap = async (f, library) => { // the file's pages and frames, their components left to the library where it has them
+  const { data } = await sb.from("scenes").select("name,doc,bx,by,page_id").eq("file_id", f.id);
+  return pagesOf(f).map((p) => ({ name: p.name, frames: (data ?? []).filter((r) => r.page_id === p.id && r.doc).map(({ name, doc: d, bx, by }) => ({ name, bx, by, doc: { ...d, components: Object.fromEntries(Object.entries(d.components ?? {}).filter(([k]) => !library.components[k])) } })) })).filter((p) => p.frames.length);
+};
+export async function useSystem(id) {
+  const L = market.find((x) => x.id === id), { data: row, error: e } = await sb.from("market").select("pages").eq("file_id", id).single();
+  if (e || !row.pages?.length) return toast(e?.message ?? "This listing has no pages to copy");
+  const { data: f, error } = await sb.from("files").insert({ name: L.name.slice(0, 80), project_id: project }).select("id").single();
+  if (error) return toast(error.message);
+  let first;
+  for (const p of row.pages) {
+    const { data: pg, error } = await sb.from("pages").insert({ file_id: f.id, name: p.name.slice(0, 80) }).select("id").single();
+    if (error) return toast(error.message);
+    const { data: rows, error: e2 } = await sb.from("scenes").insert(p.frames.map((x) => ({ name: x.name.slice(0, 80), file_id: f.id, page_id: pg.id, bx: x.bx, by: x.by, doc: { ...x.doc, components: { ...L.library.components, ...x.doc.components } } }))).select("id");
+    if (e2) return toast(e2.message);
+    first ??= rows[0]?.id;
+  }
+  (marketOpen = false), sb.rpc("market_use", { id }), await listScenes();
+  if (first) await openScene(first);
+}
+export async function listInMarket(style) {
+  const f = fileOf(), library = await publishLibrary();
+  if (!library) return;
+  const m = user.user_metadata ?? {}, { error } = await sb.from("market").upsert({ file_id: f.id, name: f.name, author: (m.full_name ?? m.name ?? user.email.split("@")[0]).slice(0, 60), style, library, pages: await pagesSnap(f, library) });
+  error ? toast(error.message) : (toast(`Listed in the marketplace under ${STYLES[style]}`), loadLibs());
+}
+export async function unlistFromMarket() {
+  const { error } = await sb.from("market").delete().eq("file_id", fileOf().id);
+  error ? toast(error.message) : (toast("Taken off the marketplace (files that use it keep their copies)"), loadLibs());
 }
 export async function placeFromLibrary(lib, cid) {
-  const L = libs.find((x) => x.id === lib), C = L?.library?.components?.[cid];
+  const L = libOf(lib), C = L?.library?.components?.[cid];
   if (!C) return;
-  snap();
-  const take = (id) => { const c = L.library.components[id]; if (!c || (doc.components?.[id] && id !== cid)) return; doc.components = { ...doc.components, [id]: { ...structuredClone(c), lib, v: L.library.at } }; for (const P of c.layers) if (P.type === "instance") take(P.component); }; // with what it holds copies of
-  take(cid), placeComponent(cid);
+  snap(), (doc.components = copyIn(L, cid, doc.components)), placeComponent(cid);
 }
-export const libUpdates = () => Object.entries(doc.components ?? {}).filter(([cid, c]) => { const L = c.lib && libs.find((x) => x.id === c.lib); return L?.library?.components?.[cid] && L.library.at > (c.v ?? ""); });
+const copyIn = (L, cid, into = {}) => { // a library's component into a file's, with what it holds copies of
+  const take = (id) => { const c = L.library.components[id]; if (!c || (into[id] && id !== cid)) return; into = { ...into, [id]: { ...structuredClone(c), lib: L.id, v: L.library.at } }; for (const P of c.layers) if (P.type === "instance") take(P.component); };
+  return take(cid), into;
+};
+export const libUpdates = () => Object.entries(doc.components ?? {}).filter(([cid, c]) => { const L = c.lib && libOf(c.lib); return L?.library?.components?.[cid] && L.library.at > (c.v ?? ""); });
 export async function updateFromLibraries() { // every frame of this file takes the newest published versions
   const f = fileOf(), { data } = await sb.from("scenes").select("id,doc").eq("file_id", f.id);
-  const take = (d) => { let n = 0; for (const [cid, c] of Object.entries(d.components ?? {})) { const L = c.lib && libs.find((x) => x.id === c.lib), N = L?.library?.components?.[cid]; if (N && L.library.at > (c.v ?? "")) (d.components[cid] = { ...structuredClone(N), lib: c.lib, v: L.library.at }), n++; } return n; };
+  const take = (d) => { let n = 0; for (const [cid, c] of Object.entries(d.components ?? {})) { const L = c.lib && libOf(c.lib), N = L?.library?.components?.[cid]; if (N && L.library.at > (c.v ?? "")) (d.components[cid] = { ...structuredClone(N), lib: c.lib, v: L.library.at }), n++; } return n; };
   snap(), take(doc), changed();
   for (const r of data ?? []) if (r.id !== sceneId && r.doc && take(r.doc)) await sb.from("scenes").update({ doc: r.doc }).eq("id", r.id);
   toast("Updated from the libraries"), loadBoard();
@@ -976,15 +1030,15 @@ let catalog = false;
 export const openCatalog = (on = true) => { catalog = on; if (on) { loadLibs(); fontsLoaded({ layers: [], components: allComponents() }); } notify(); };
 export const allComponents = () => ({ ...Object.fromEntries(libs.flatMap((l) => Object.entries(l.library?.components ?? {}).map(([cid, c]) => [cid, { ...c, lib: l.id }]))), ...doc.components });
 const previews = new Map(); // component → its preview scene (sized to what it draws)
-export function preview(cid, C, t) {
+export function preview(cid, C, t, comps = {}, bg = "#ffffff") { // comps: what it holds copies of
   let p = previews.get(cid);
   if (!p || p.C !== C) {
-    const tmp = { w: 2000, h: 2000, bg: "#ffffff", duration: 1, layers: [layer("instance", { id: "i", component: cid, x: 1000, y: 1000, w: 0, h: 0 })], components: { [cid]: C } }, D = expand(tmp), xs = [], ys = [];
+    const tmp = { w: 2000, h: 2000, bg, duration: 1, layers: [layer("instance", { id: "i", component: cid, x: 1000, y: 1000, w: 0, h: 0 })], components: { ...comps, [cid]: C } }, D = expand(tmp), xs = [], ys = [];
     const span = Math.max(1, ...C.layers.flatMap((L) => Object.values(L.keys).flatMap((k) => k.map((x) => x.t))));
     for (const t of [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => f * span)) for (const K of D.layers) if (!["instance", "group", "camera"].includes(K.type)) { const m = matrix(D, K, t), [a, b, c, d] = box(K, t, ...(K.type === "text" ? (() => { const T = layoutText(D, K); return [T.w, T.h]; })() : [K.w, K.h])); for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(m, u, v); xs.push(x), ys.push(y); } }
     const pad = 16, [x0, y0, x1, y1] = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [950, 950, 1050, 1050], dur = Math.max(1, ...C.layers.flatMap((L) => Object.values(L.keys).flatMap((k) => k.map((x) => x.t))));
     tmp.layers[0].x = 1000 - x0 + pad, tmp.layers[0].y = 1000 - y0 + pad;
-    p = { C, doc: { ...tmp, w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad), duration: dur + 0.6, bg: "#ffffff" } };
+    p = { C, doc: { ...tmp, w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad), duration: dur + 0.6, bg } };
     previews.set(cid, p);
   }
   // t < 0: a still from the middle

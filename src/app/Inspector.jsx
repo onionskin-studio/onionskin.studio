@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 import { useRef } from "react";
 
-const GROUPS = [["Layer", ["name", "parent", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur", "lens"]]];
+const GROUPS = [["Layer", ["name", "parent", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "radius", "blur", "lens"]], ["Auto layout", ["flow", "gap", "pad", "padY", "flowAlign", "fixW", "fixH", "free"]]];
 const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry"]); // short numbers sit two to a row
 const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
 const FILLS = { solid: "Solid", linear: "Linear gradient", radial: "Radial gradient", none: "None (outline only)" };
@@ -56,6 +56,8 @@ function Field({ s, L, f }) {
     const ws = E.FAMILIES[L.font ?? "Inter"] ? E.weightsOf(L.font ?? "Inter") : (s.doc.fonts ?? []).filter((f) => f.family === L.font).map((f) => f.weight);
     control = <Pick label={label} value={L.weight ?? 700} set={set} items={[...new Set([...ws, L.weight ?? 700])].sort((a, b) => a - b).map((w) => [w, `${w}${{ 400: " Regular", 500: " Medium", 600: " Semibold", 700: " Bold" }[w] ?? ""}`])} />;
   }
+  else if (p === "flow") control = <Pick label="Auto layout direction" value={L.flow || NONE} set={(x) => set(x === NONE ? "" : x)} items={[[NONE, "Off"], ["row", "Row →"], ["col", "Column ↓"]]} />;
+  else if (p === "flowAlign") control = <Pick label="Align items" value={L.flowAlign ?? "center"} set={set} items={[["start", L.flow === "row" ? "Top" : "Left"], ["center", "Centre"], ["end", L.flow === "row" ? "Bottom" : "Right"]]} />;
   else if (p === "align") control = <Pick label={label} value={L.align ?? "center"} set={set} items={E.ALIGNS.map((a) => [a, ALIGN[a]])} />;
   else if (type === "check") control = <Checkbox checked={!!L[p]} onCheckedChange={(x) => set(!!x)} aria-label={label} />;
   else if (type === "textarea") control = <LiveInput multiline value={v} onValue={set} aria-label={label} />;
@@ -93,9 +95,19 @@ function ComponentBox({ s, L }) {
     : <Button variant="outline" size="sm" className={btn} onClick={() => E.makeComponent(L)}><Component /> Make component</Button>}</>;
   const C = s.doc.components?.[L.component], main = s.doc.layers.find((x) => x.component === L.component && x.type !== "instance");
   if (!C) return <p className="col-span-2 text-xs text-muted-foreground">This copy's component is missing.</p>;
-  const o = L.overrides ?? {}, parts = C.layers.filter((c) => c.type === "text" || ["rect", "ellipse", "path"].includes(c.type));
+  const variants = E.variantsOf(s.doc, L.component), props = variants.every(([, c]) => E.variantProps(c.name)) && E.variantProps(C.name), o = L.overrides ?? {}, drawn = (c) => c.type === "text" || ["rect", "ellipse", "path"].includes(c.type);
+  const parts = C.layers.flatMap((c) => drawn(c) ? [c] : c.type === "instance" ? (s.doc.components?.[c.component]?.layers ?? []).filter(drawn).map((p) => ({ ...p, ...c.overrides?.[p.id], id: `${c.id}/${p.id}`, name: `${c.name} › ${p.name}` })) : []); // with the parts of copies inside it (a card's button label)
   return <>
-    <p className="col-span-2 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Component className="size-3.5 text-primary" aria-hidden /> Copy of <span className="font-medium text-foreground">{C.name}</span>: overrides</p>
+    <p className="col-span-2 mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Component className="size-3.5 text-primary" aria-hidden /> Copy of <span className="font-medium text-foreground">{props ? C.name.split(" / ")[0] : C.name}</span>: overrides</p>
+    {variants.length > 1 && (props ? Object.keys(props).map((k) => (
+      <div key={k} className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-1">
+        <span className="truncate text-xs text-muted-foreground">{k}</span>
+        <Pick label={`Variant: ${k}`} value={props[k]} set={(v) => { const id = E.pickVariant(s.doc, L.component, k, v); id && E.setVariant(L, id); }} items={[...new Set(variants.map(([, c]) => E.variantProps(c.name)?.[k]).filter(Boolean))].map((v) => [v, v])} />
+      </div>))
+    : <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-1">
+      <span className="text-xs text-muted-foreground">Variant</span>
+      <Pick label="Variant" value={L.component} set={(v) => E.setVariant(L, v)} items={variants.map(([id, c]) => [id, c.name.split(" / ").slice(1).join(" / ")])} />
+    </div>)}
     <div className="col-span-2 grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1" title="Delays this copy's motion (seconds): stagger copies, e.g. 0, 0.1, 0.2">
       <span className="text-xs text-muted-foreground">Starts at</span>
       <LiveInput number value={L.start ?? 0} onValue={(v) => E.setProp(L, "start", Math.min(60, Math.max(-60, v)))} aria-label="Starts at (seconds)" step="0.05" />

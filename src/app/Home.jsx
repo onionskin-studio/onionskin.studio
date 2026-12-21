@@ -1,4 +1,4 @@
-import { ChevronRight, Copy, Folder, FolderOutput, FolderPlus, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Folder, FolderOutput, FolderPlus, MoreHorizontal, Pencil, Plus, Store, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import * as E from "@/engine";
@@ -21,16 +21,18 @@ export function Home({ s }) {
       <div className="mx-auto max-w-6xl">
         <div className="mb-5 flex items-center gap-3">
           <h2 className="mr-auto flex min-w-0 items-center gap-1 text-xl font-semibold tracking-tight">
-            {P ? <><button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => E.openProject(null)}>Your files</button><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /><span className="truncate">{P.name}</span>
+            {P ? <><button type="button" className="shrink-0 whitespace-nowrap text-muted-foreground hover:text-foreground" onClick={() => E.openProject(null)}>Your files</button><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /><span className="truncate">{P.name}</span>
               <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`More for ${P.name}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="start"><DropdownMenuItem onSelect={() => E.renameProject(P)}><Pencil /> Rename project…</DropdownMenuItem><DropdownMenuItem variant="destructive" onSelect={() => E.deleteProject(P)}><Trash2 /> Delete project</DropdownMenuItem></DropdownMenuContent></DropdownMenu></>
               : <>Your files <span className="ml-1 text-xs font-normal text-muted-foreground max-sm:hidden">last opened first</span></>}
           </h2>
+          <Button variant="outline" onClick={() => E.openMarket()} aria-label="Marketplace"><Store /> <span className="max-sm:hidden">Marketplace</span></Button>
           <DropdownMenu>{/* one button for everything new: a file (blank or from an example), or a project */}
             <DropdownMenuTrigger asChild><Button aria-label="New"><Plus /> <span className="max-sm:hidden">New</span></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem onSelect={() => E.newScene()}><Plus /> Blank file…</DropdownMenuItem>
               {!P && <DropdownMenuItem onSelect={E.newProject}><FolderPlus /> Project…</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => E.openMarket()}><Store /> From the marketplace…</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start from an example</DropdownMenuLabel>
               {Object.entries(E.EXAMPLES).map(([k, x]) => <DropdownMenuItem key={k} onSelect={() => E.newScene(x.name, k)}>{x.name}</DropdownMenuItem>)}

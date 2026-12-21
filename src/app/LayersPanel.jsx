@@ -1,9 +1,9 @@
 import { LayerMenu } from "./LayerMenu";
 import { useState } from "react";
 import { Preview, useClock } from "./Catalog";
-import { Component, Group, LayoutGrid, Library, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
+import { Component, Group, LayoutGrid, Library, Store, Sparkles, X, RefreshCw, Upload, Copy, Pencil, Plus, ChevronDown, ChevronUp, Circle, Eye, EyeOff, Image, Spline, Square, Trash2, Type, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import * as E from "@/engine";
@@ -54,6 +54,11 @@ export function LayersPanel({ s }) {
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" aria-label="Libraries" title="Libraries"><Library /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
               <DropdownMenuItem onSelect={E.publishLibrary}><Upload /> Publish this file as a library</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => E.openMarket()}><Store /> Browse the marketplace</DropdownMenuItem>
+              {s.market.some((l) => l.id === E.fileOf(s.sceneId)?.id) ? <DropdownMenuItem onSelect={E.unlistFromMarket}><X /> Take it off the marketplace</DropdownMenuItem>
+                : <DropdownMenuSub><DropdownMenuSubTrigger><Sparkles /> List as a design system</DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent><DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Its style</DropdownMenuLabel>
+                    {Object.entries(E.STYLES).map(([k, v]) => <DropdownMenuItem key={k} onSelect={() => E.listInMarket(k)}>{v}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuSub>}
               {s.libs.filter((l) => l.id !== E.fileOf(s.sceneId)?.id).map((l) => <div key={l.id}>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">From {l.name}</DropdownMenuLabel>
@@ -68,7 +73,7 @@ export function LayersPanel({ s }) {
         <ul className="max-h-32 overflow-y-auto px-1.5">
           {Object.entries(s.doc.components ?? {}).map(([id, c]) => (
             <li key={id} className="group flex h-7 items-center rounded-md pr-1 text-sm hover:bg-muted">
-              <Thumb cid={id} c={c} /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {s.libs.find((l) => l.id === c.lib)?.name ?? "library"}</span>}</span>
+              <Thumb cid={id} c={c} /><span className="ml-2 min-w-0 flex-1 truncate">{c.name}{c.lib && <span className="text-xs text-muted-foreground"> · {(s.libs.find((l) => l.id === c.lib) ?? s.market.find((l) => l.id === c.lib))?.name ?? "library"}</span>}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Place a copy of ${c.name}`} onClick={() => E.placeComponent(id)}><Plus /></Button>
             </li>))}
           {!Object.keys(s.doc.components ?? {}).length && <li className="px-2 py-1 text-xs text-muted-foreground">None yet: select layers and press ⌥⌘K, or take one from a library.</li>}

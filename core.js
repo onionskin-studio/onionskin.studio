@@ -1,6 +1,6 @@
 // Onionskin's document model, shared by the editor (app.js) and the agent's MCP tools (functions/mcp.js).
 import { layoutText, FAMILIES, ALIGNS } from "./fonts.js";
-export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "d"]; // the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
+export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "stroke", "d"]; // stroke: its outline colour (a focus ring); the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
 export const FILL_TYPES = ["solid", "linear", "radial", "none"]; // linear/radial: a gradient from fill to fill2
 export const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE\s,.+-]{1,8000}$/; // SVG path data, nothing else
 const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
@@ -63,7 +63,7 @@ function cleanLayers(list, max) {
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
   const out = list.filter((L) => ["rect", "ellipse", "path", "text", "image", "camera", "instance", "group"].includes(L?.type)).slice(0, max).map((L) => {
       const keys = {};
-      for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
+      for (const p of PROPS) if (Array.isArray(L.keys?.[p])) keys[p] = L.keys[p].filter((k) => Number.isFinite(k?.t) && (p === "fill" || p === "stroke" ? HEX.test(k.value) : p === "d" ? PATH.test(k.value) : Number.isFinite(k.value))).map((k) => ({ t: k.t, value: k.value, ease: easeOf(k.ease) ? k.ease : "ease" })).sort((a, b) => a.t - b.t);
       for (const p in keys) if (!keys[p].length) delete keys[p];
       return { ...layer(L.type), id: String(L.id ?? uid()).slice(0, 40), name: String(L.name ?? L.type).slice(0, 60), x: num(L.x, 320), y: num(L.y, 200), w: num(L.w, 120), h: num(L.h, 120),
         z: num(L.z, 0), rx: num(L.rx, 0), ry: num(L.ry, 0), rotation: num(L.rotation, 0), scale: num(L.scale, 1), sx: num(L.sx, 1), sy: num(L.sy, 1), px: num(L.px, 0), py: num(L.py, 0), opacity: num(L.opacity, 1), fill: col(L.fill, "#7b4bd6"), stroke: col(L.stroke, "#1a1a1a"), strokeWidth: clamp(num(L.strokeWidth, 0), 0, 100),
@@ -75,6 +75,8 @@ function cleanLayers(list, max) {
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
         ...(typeof L.component === "string" && L.type !== "instance" && L.component && { component: L.component.slice(0, 40) }), // the top layer of a main component
+        ...(FLOWS.includes(L.flow) && ["rect", "group"].includes(L.type) && { flow: L.flow, gap: clamp(num(L.gap, 8), 0, 1000), pad: clamp(num(L.pad, 0), 0, 1000), padY: clamp(num(L.padY, 0), 0, 1000), flowAlign: ["start", "end"].includes(L.flowAlign) ? L.flowAlign : "center", ...(L.fixW && { fixW: true }), ...(L.fixH && { fixH: true }) }),
+        ...(L.free && { free: true }),
         ...(L.type === "instance" && { component: String(L.component ?? "").slice(0, 40), start: clamp(num(L.start, 0), -60, 60), ...(Number.isFinite(L.still) && { still: clamp(L.still, 0, 60) }), overrides: cleanOverrides(L.overrides) }) };
     });
   const byId = new Map(out.map((L) => [L.id, L]));
@@ -85,7 +87,7 @@ function cleanLayers(list, max) {
   }
   return out;
 }
-const cleanOverrides = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).slice(0, 80).map(([id, v]) => [String(id).slice(0, 40), {
+const cleanOverrides = (o) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).slice(0, 80).map(([id, v]) => [String(id).slice(0, 100), {
   ...(typeof v?.text === "string" && { text: v.text.slice(0, 2000) }), ...(HEX.test(v?.fill) && { fill: v.fill }), ...(typeof v?.hidden === "boolean" && { hidden: v.hidden }) }]).filter(([, v]) => Object.keys(v).length));
 
 // ---- components: a main (a layer marked component, with what's attached to it) and its instances, which follow it ----
@@ -102,21 +104,74 @@ export function mainsOf(doc) {
   }
   return out;
 }
+// Variants: components named "Set / Variant" form a set. A copy switched to another keeps its overrides on the parts of the same name (a button's label).
+export const variantsOf = (doc, cid) => { const set = (c) => c?.name.includes(" / ") && c.name.split(" / ")[0], s = set(doc.components?.[cid]); return s ? Object.entries(doc.components).filter(([, c]) => set(c) === s) : []; };
+// Named like Figma's, "Button / Type=Primary, Size=Small", a set has properties: each picked on its own; null if it's a plain list.
+export const variantProps = (name) => { const ps = name.split(" / ").slice(1).join(" / ").split(/,\s*/).map((x) => x.split("=").map((y) => y.trim())); return ps.every((x) => x.length === 2 && x[0] && x[1]) ? Object.fromEntries(ps) : null; };
+export function pickVariant(doc, cid, key, value) { // the variant with key = value that keeps the most of the others
+  const now = variantProps(doc.components[cid].name) ?? {}, score = ([, c]) => { const v = variantProps(c.name) ?? {}; return Object.keys(now).filter((k) => v[k] === now[k]).length; };
+  return variantsOf(doc, cid).filter(([, c]) => variantProps(c.name)?.[key] === value).sort((a, b) => score(b) - score(a))[0]?.[0];
+}
+export function toVariant(doc, I, cid) {
+  const A = doc.components?.[I.component]?.layers ?? [], B = doc.components?.[cid]?.layers ?? [], o = {};
+  for (const [k, v] of Object.entries(I.overrides ?? {})) { const [id, ...rest] = k.split("/"), name = A.find((L) => L.id === id)?.name, to = B.find((L) => L.name === name); if (to) o[[to.id, ...rest].join("/")] = v; }
+  const was = doc.components?.[I.component]?.name;
+  return Object.assign(I, { component: cid, overrides: o, ...(was && I.name.startsWith(was) && { name: doc.components[cid].name + I.name.slice(was.length) }) });
+}
 // still: the copy plays its component's motion up to that moment, then holds that pose (a logo in a nav: its intro, then it stays, never its exit)
 const stopAt = (ks, still) => (Number.isFinite(still) ? [...ks.filter((k) => k.t < still), { t: still, value: sample(ks, still), ease: "linear" }] : ks);
 // The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
 export function expand(doc, depth = 0) {
-  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return doc;
+  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return flow(doc);
   const layers = [];
   for (const I of doc.layers) {
     layers.push(I.type === "instance" ? { ...I, done: true } : I);
     const C = I.type === "instance" && !I.done && doc.components?.[I.component];
     if (!C) continue;
     const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
-    for (const c of C.layers) layers.push({ ...c, ...o[c.id], id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
+    const inner = (c) => c.type === "instance" && Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(c.id + "/")).map(([k, v]) => [k.slice(c.id.length + 1), v])); // "copy/part": a part of a copy inside it
+    for (const c of C.layers) layers.push({ ...c, ...o[c.id], ...(inner(c) && { overrides: { ...c.overrides, ...inner(c) } }), id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
       keys: Number.isFinite(I.still) || dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, stopAt(ks, I.still).map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
   }
   return expand({ ...doc, layers }, depth + 1); // a component can hold copies of others (a logo in a nav): unpack those too
+}
+
+// ---- auto layout: a rect or group with flow lines up what's attached to it (a row or a column, gap apart, padded) and hugs it, like Figma's ----
+// So a button grows with its label, in its main and in every copy (each copy's own text). free: a part it leaves where it is (a ripple, a shine).
+// fixW/fixH: that side keeps its size (cards in a row, all one height). It grows right and down from its top-left corner, like Figma's, unless a layout places it.
+// Parts are placed by their rest x/y; their x/y keys move with them, so motion still plays from the new place.
+export const FLOWS = ["row", "col"];
+function flow(doc) {
+  if (!doc.layers.some((L) => L.flow)) return doc;
+  const layers = doc.layers.map((L) => ({ ...L })), kids = new Map(), done = new Set(), byId = new Map(layers.map((L) => [L.id, L]));
+  const move = (L, p, to) => { const d = to - L[p]; if (!d) return; L[p] = to; if (L.keys?.[p]) L.keys = { ...L.keys, [p]: L.keys[p].map((k) => ({ ...k, value: k.value + d })) }; };
+  const placed = (L) => { const P = byId.get(L.parent); return !!(P?.flow && !L.free) || (P?.type === "instance" && placed(P)); }; // a layout sets where it is
+  for (const L of layers) if (L.parent) kids.set(L.parent, [...(kids.get(L.parent) ?? []), L]);
+  const size = (L, n) => {
+    if (L.flow && !done.has(L) && n < 20) place(L, n + 1);
+    if (L.type === "text") { const T = layoutText(doc, L); return [T.w, T.h]; }
+    if (L.type === "instance") { const top = kids.get(L.id)?.[0]; return top ? size(top, n + 1) : [0, 0]; } // a copy is its component's top layer
+    return [L.w, L.h];
+  };
+  const place = (P, n) => {
+    done.add(P);
+    P.gap ??= 8, P.pad ??= 0, P.padY ??= 0; // just turned on in the editor
+    const row = P.flow === "row", items = (kids.get(P.id) ?? []).filter((L) => !L.hidden && !L.free && L.type !== "camera"), sz = items.map((L) => size(L, n));
+    const main = sz.reduce((a, [w, h]) => a + (row ? w : h), 0) + P.gap * Math.max(0, items.length - 1), cross = Math.max(0, ...sz.map(([w, h]) => (row ? h : w)));
+    const w0 = P.w, h0 = P.h;
+    if (!P.fixW) P.w = Math.round(row ? main + 2 * P.pad : cross + 2 * P.pad);
+    if (!P.fixH) P.h = Math.round(row ? cross + 2 * P.padY : main + 2 * P.padY);
+    if (!placed(P)) move(P, "x", P.x + (P.w - w0) / 2), move(P, "y", P.y + (P.h - h0) / 2);
+    let at = -(row ? P.w / 2 - P.pad : P.h / 2 - P.padY);
+    items.forEach((L, i) => {
+      const [w, h] = sz[i], [m, c] = row ? [w, h] : [h, w], room = row ? P.h / 2 - P.padY : P.w / 2 - P.pad;
+      const pos = { [row ? "x" : "y"]: at + m / 2, [row ? "y" : "x"]: P.flowAlign === "start" ? -room + c / 2 : P.flowAlign === "end" ? room - c / 2 : 0 };
+      for (const p of ["x", "y"]) move(L, p, pos[p]);
+      at += m + P.gap;
+    });
+  };
+  for (const L of layers) if (L.flow && !done.has(L)) place(L, 0);
+  return { ...doc, layers };
 }
 
 // Where a layer (with everything attached to it, through groups and instances) is on the canvas, over the given times: [x0, y0, x1, y1], padded, within the canvas.
@@ -216,7 +271,7 @@ export function clippers(doc, L) { const out = []; for (let A = parentOf(doc, L)
 function layerSvg(doc, L, t, i, sid) {
   const cl = clippers(doc, L).map((A, j) => `<clipPath id="k${i}_${j}"><path id="k${i}_${j}p" transform="matrix(${matrix(doc, A, t).join(" ")})" d="${clipD(doc, A, t)}"/></clipPath>`);
   let out = cl.length ? `<defs>${cl.join("")}</defs>` + cl.map((_, j) => `<g clip-path="url(#k${i}_${j})">`).join("") : "";
-  const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${L.stroke}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
+  const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${at(L, "stroke", t)}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
   let defs = "", paint = L.fillType === "none" ? "none" : f;
   if (L.type !== "text" && (L.fillType === "linear" || L.fillType === "radial")) {
     const G = grad(L), stops = `<stop offset="0" stop-color="${f}"/><stop offset="1" stop-color="${L.fill2}"/>`;
@@ -277,13 +332,14 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
       animD(`lc${i}p`, ts.map((t) => clipD(doc, L, t)));
     }
     body += layerSvg(doc, L, 0, i, `s${i}`);
-    const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t));
-    const vary = [M, O, F].map((a) => a.some((v) => v !== a[0]));
+    const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t)), SC = ts.map((t) => at(L, "stroke", t));
+    const vary = [M, O, F, SC].map((a) => a.some((v) => v !== a[0]));
     if (vary.some(Boolean) || !on[0]) {
-      const k = keep(ts.map((_, j) => `${M[j]}|${O[j]}|${F[j]}`));
-      css += `@keyframes ${id}-a${i}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vary[0] ? `transform:${M[j]};` : ""}${vary[1] || !on[0] ? `opacity:${O[j]};` : ""}${vary[2] ? `fill:${F[j]};` : ""}}` : "").join("")}}`;
+      const k = keep(ts.map((_, j) => `${M[j]}|${O[j]}|${F[j]}|${SC[j]}`));
+      css += `@keyframes ${id}-a${i}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vary[0] ? `transform:${M[j]};` : ""}${vary[1] || !on[0] ? `opacity:${O[j]};` : ""}${vary[2] ? `fill:${F[j]};` : ""}${vary[3] ? `stroke:${SC[j]};` : ""}}` : "").join("")}}`;
       css += `#${id}-g${i}{transform-origin:0 0;animation:${id}-a${i} ${dur}s linear ${run}}`;
       if (vary[2]) css += `#${id}-g${i} *{fill:inherit}`;
+      if (vary[3]) css += `#${id}-g${i} *{stroke:inherit}`;
     }
     const S = shapeAt(doc, L, 0) !== null && ts.map((t) => shapeAt(doc, L, t));
     if (S) animD(`s${i}`, S);
@@ -413,6 +469,7 @@ export function toCss(doc, name = "scene") {
       ["transform", ["rx", "ry"], (t) => `rotateX(${r(at(L, "rx", t))}deg) rotateY(${r(at(L, "ry", t))}deg)`],
       ["opacity", ["opacity"], (t) => r(at(L, "opacity", t))],
       [L.type === "text" ? "color" : L.type === "path" ? "fill" : "background-color", ["fill"], (t) => at(L, "fill", t)],
+      [L.type === "path" ? "stroke" : "border-color", ["stroke"], (t) => at(L, "stroke", t)],
       ...(L.type === "path" ? [["d", ["d"], (t) => `path("${at(L, "d", t)}")`]] : []),
     ].filter(([, ps]) => ps.some((p) => L.keys[p]?.length));
     if (!groups.length || L.type === "camera") continue;

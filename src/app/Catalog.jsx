@@ -16,8 +16,8 @@ export function useClock(on) {
   return t;
 }
 // One component, drawn in a little scene of its own (the same renderer as everything else), playing its motion.
-export function Preview({ cid, c, t, className }) {
-  const p = E.preview(cid, c, t);
+export function Preview({ cid, c, t, comps, bg, className }) {
+  const p = E.preview(cid, c, t, comps, bg);
   return <img src={p.src} alt="" draggable={false} className={className} />;
 }
 

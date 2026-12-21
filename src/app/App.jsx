@@ -9,6 +9,7 @@ import { Timeline } from "./Timeline";
 import { Home } from "./Home";
 import { Settings } from "./Settings";
 import { Catalog } from "./Catalog";
+import { Market } from "./Market";
 
 // A side panel's width, dragged at its inner edge (or nudged with the arrow keys) and remembered.
 function usePanel(key, def) {
@@ -40,6 +41,7 @@ export default function App() {
       <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">
         <Toolbar s={s} />
         {s.settings ? <Settings s={s} /> : <Home s={s} />}
+        {s.marketOpen && <Market s={s} />}
       </div>
     );
   // phones: watch, scrub, share and export; editing happens in the chat bar, so the editing panels are desktop-only
@@ -57,6 +59,7 @@ export default function App() {
       </main>
       <Timeline s={s} />
       {s.catalog && <Catalog s={s} />}
+      {s.marketOpen && <Market s={s} />}
     </div>
   );
 }

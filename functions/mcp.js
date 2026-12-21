@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -171,7 +171,11 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   angle: { type: "number" },
   gx: { type: "number", minimum: -0.5, maximum: 0.5 }, gy: { type: "number", minimum: -0.5, maximum: 0.5 },
   blur: { type: "number", minimum: 0, maximum: 50 }, parent: { type: "string" },
-  component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
+  component: { type: "string" }, start: { type: "number" }, still: { type: "number", description: "the copy plays its component's motion until this time (s, the component's own clock), then holds that pose: a logo in a nav plays its intro and stays, skipping its exit. 0 = frozen at the start" }, fixed: { type: "boolean" }, clip: { type: "boolean" },
+  flow: { type: "string", enum: [...FLOWS, ""], description: "auto layout on a rect or group: its attached layers line up in a row or column and it hugs them (a button grows with its label). \"\" turns it off" },
+  gap: { type: "number", minimum: 0 }, pad: { type: "number", minimum: 0, description: "auto layout padding left and right" }, padY: { type: "number", minimum: 0, description: "auto layout padding top and bottom" },
+  flowAlign: { type: "string", enum: ["start", "center", "end"], description: "auto layout: where parts sit across the flow" }, fixW: { type: "boolean", description: "auto layout: keep its width instead of hugging" }, fixH: { type: "boolean", description: "auto layout: keep its height instead of hugging (cards in a row, one height)" },
+  free: { type: "boolean", description: "this part ignores its parent's auto layout (a ripple, a badge on a corner)" }, lens: { type: "number", minimum: 1, maximum: 8 }, overrides: { type: "object", additionalProperties: { type: "object", properties: { text: { type: "string" }, fill: COLOR, hidden: { type: "boolean" } }, additionalProperties: false } } } };
 const KEYS = { type: "array", items: { type: "object", required: ["t", "value"], additionalProperties: false, properties: {
   t: { type: "number", description: "seconds" }, value: { type: ["number", "string"] }, ease: { type: "string", description: `curve INTO this key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2)` } } } };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -179,7 +183,7 @@ const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
   if (p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
-    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
+    : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fixW" || p === "fixH" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
   if (!L.parent) return;
@@ -271,6 +275,7 @@ const TOOLS = [
       for (const [p, v] of Object.entries(a.props ?? {})) {
         check(p, v);
         if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
+        if (p === "component" && L.type === "instance" && d.components?.[v]) { toVariant(d, L, v); continue; } // a variant: overrides follow by part name
         if (PROPS.includes(p) && (a.at !== undefined || L.keys[p]?.length)) {
           if (a.at === undefined) throw new Error(`${p} is animated: pass at, or use set_keyframes`);
           const t = clamp(a.at, 0, d.duration), ks = (L.keys[p] ??= []), k = ks.find((k) => Math.abs(k.t - t) < 1e-3);
@@ -367,7 +372,7 @@ const TOOLS = [
       await db(env, `files?id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ library: { components, at: new Date().toISOString() } }) });
       return text({ published: Object.entries(components).map(([id, c]) => `${id} (${c.name})`) });
     } },
-  { name: "make_component", description: 'Make a layer (with what is attached to it) a main component, or with off: true stop. Copies are add_layers type "instance" with props component (the id this returns), x/y, scale, start (s), overrides {partId: {text, fill, hidden}}; changing the main updates every copy on every page of the file. guide "components".',
+  { name: "make_component", description: 'Make a layer (with what is attached to it) a main component, or with off: true stop. Copies are add_layers type "instance" with props component (the id this returns), x/y, scale, start (s), overrides {partId: {text, fill, hidden}} (a part of a copy inside it: "copyId/partId"); changing the main updates every copy on every page of the file. guide "components".',
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, off: { type: "boolean" } }, ["layer"]),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc), L = findLayer(d, a.layer);
