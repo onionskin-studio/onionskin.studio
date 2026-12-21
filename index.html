@@ -132,17 +132,20 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
 
   <section class="band closer" aria-labelledby="go-h">
     <div class="wrap">
-      <h2 id="go-h">Make something move today.</h2>
+      <h2 id="go-h">Make something <span class="hop">move</span> today.</h2>
       <p style="margin-inline:auto">Sign in with Google or an email link, then start from an example, a design system or a blank file.</p>
       <div class="ctas">
         <a class="btn primary" href="/app" data-in-label="Your files →">Open studio</a>
       </div>
     </div>
+    <img class="walker" src="/embed/dt1ibywex4" width="1440" height="200" loading="lazy" alt="">
   </section>
 </main>
 
 <footer><div class="wrap">© 2026 onionskin.studio</div></footer>
 <script>
+// "move" hops once when the closer comes into view (it hops again on hover)
+new IntersectionObserver((es, io) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("go"), io.disconnect())), { threshold: 0.6 }).observe(document.querySelector(".hop"));
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }); });
 </script>
 <script>
