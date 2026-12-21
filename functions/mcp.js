@@ -364,7 +364,7 @@ export const TOOLS = [
         const p = shape(it.props ?? {});
         for (const k in p) check(k, p[k]);
         if (it.id && d.layers.some((x) => x.id === it.id)) throw new Error(`There's already a layer "${it.id}"`);
-        const L = layer(it.type, { ...(p.parent ? { x: 0, y: 0 } : { x: d.w / 2, y: d.h / 2 }), // an attached part sits on its parent's centre unless placed name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
+        const L = layer(it.type, { ...(p.parent ? { x: 0, y: 0 } : { x: d.w / 2, y: d.h / 2 }), name: it.id ?? it.type, ...(it.type === "text" && { text: "Text", size: 48, fill: "#1a1a1a" }), ...p, ...(it.id && { id: it.id }) });
         d.layers.push(L), parentOk(d, L);
         if (L.type === "instance" && !d.components?.[L.component]) { // a component from one of the user's libraries: copy that version in
           const [lib] = await db(env, `files?user_id=eq.${uid}&library->components->>${encodeURIComponent(L.component)}=not.is.null&select=id,library`);
