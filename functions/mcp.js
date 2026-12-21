@@ -337,9 +337,12 @@ export const TOOLS = [
       const P = parts.map((L) => { const b = boundsOf(d, L.id, [0], 0); return { L, u: b ? ((b[0] + b[2]) / 2 - gb[0]) / span : 0.5, base: L.keys.fill?.[0]?.value ?? L.fill }; }).sort((p, q) => p.u - q.u);
       // The art's own rainbow: its hue's slope across (unwrapped, least squares). If it has one, turning every hue the same way moves that rainbow:
       // up the wheel slides a left-to-right-rising rainbow left, so pick the turn that sends it the asked way. Flat colour: a stagger across makes the wave.
-      let h = P.map((p) => hsl(p.base)[0]); for (let i = 1; i < h.length; i++) h[i] -= 360 * Math.round((h[i] - h[i - 1]) / 360);
-      const mu = P.reduce((s, p) => s + p.u, 0) / P.length, mh = h.reduce((s, x) => s + x, 0) / h.length, vu = P.reduce((s, p) => s + (p.u - mu) ** 2, 0);
-      const slope = vu > 1e-6 ? P.reduce((s, p, i) => s + (p.u - mu) * (h[i] - mh), 0) / vu : 0, own = Math.abs(slope) >= 90, turn = own ? -Math.sign(slope) * dir : 1;
+      // what the eye sees at each spot across: the parts there, averaged round the wheel, weighted by how much and how vivid (a strip of a traced mark holds many colours)
+      const spots = new Map(); for (const p of P) { const k = Math.round(p.u * 50), [hh, ss] = hsl(p.base), w = ss * (p.L.type === "path" ? (p.L.d.match(/[Mm]/g) ?? [1]).length : 1), o = spots.get(k) ?? { u: 0, x: 0, y: 0, w: 0 }; o.u += p.u * w; o.x += Math.cos((hh * Math.PI) / 180) * w; o.y += Math.sin((hh * Math.PI) / 180) * w; o.w += w; spots.set(k, o); }
+      const S2 = [...spots.values()].filter((o) => o.w > 0).map((o) => ({ u: o.u / o.w, h: (Math.atan2(o.y, o.x) * 180) / Math.PI, w: o.w })).sort((p, q) => p.u - q.u);
+      for (let i = 1; i < S2.length; i++) S2[i].h -= 360 * Math.round((S2[i].h - S2[i - 1].h) / 360);
+      const W = S2.reduce((s, o) => s + o.w, 0) || 1, mu = S2.reduce((s, o) => s + o.u * o.w, 0) / W, mh = S2.reduce((s, o) => s + o.h * o.w, 0) / W, vu = S2.reduce((s, o) => s + o.w * (o.u - mu) ** 2, 0);
+      const slope = S2.length > 2 && vu > 1e-9 ? S2.reduce((s, o) => s + o.w * (o.u - mu) * (o.h - mh), 0) / vu : 0, own = Math.abs(slope) >= 90, turn = own ? -Math.sign(slope) * dir : 1;
       for (const { L, u, base } of P) L.keys.fill = [...Array(N + 1).keys()].map((k) => ({ t: Math.round(((k * T) / N) * 1000) / 1000, value: hueShift(base, (turn * 360 * (a.cycles ?? 1) * k) / N - (own ? 0 : dir * 360 * (a.waves ?? 1) * u)), ease: "linear" }));
       if (!d.loop) d.loop = true;
       const spread = P.length > 1 ? P[P.length - 1].u - P[0].u : 0, out = await save(env, row, d);
