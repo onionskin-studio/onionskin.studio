@@ -196,7 +196,7 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
   18%, 100% { scale: 1 1; }
 }
 section.closer { padding-bottom: 0; }
-.walker { display: block; width: 100%; max-width: 1440px; height: clamp(120px, 14vw, 200px); margin: 16px auto 0; object-fit: cover; }
+.walker { display: block; width: 100%; height: auto; aspect-ratio: 1440 / 200; min-height: 120px; margin: 16px 0 0; object-fit: cover; } /* the whole width of the screen: wider than the frame, it scales up whole; on phones it keeps its height and crops the sides */
 @media (prefers-reduced-motion: reduce) { .hop.go { animation: none; } .walker { display: none; } section.closer { padding-bottom: 72px; } }
 
 /* The design-system carousel: the one in view centred, its neighbours peeking (scroll-snap does the swiping) */
