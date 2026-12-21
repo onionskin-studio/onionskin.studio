@@ -21,6 +21,7 @@ function skin(D, L, dur, from, to) {
   const t0 = ts[a - 1], t1 = ts[b], T = ts.slice(a - 1, b + 1);
   // per property: its own window, where it's fastest (the ease) and whether it passes its mark and comes back (overshoot)
   const read = (p) => {
+    const r1 = CH[p] >= 30 ? (x) => Math.round(x * 1000) / 1000 : (x) => Math.round(x * 10) / 10; // scale and opacity live between 0 and ~1
     const vs = T.map((t) => val(p, t)), v = vs.slice(1).map((x, k) => Math.abs(x - vs[k])), vmax = Math.max(...v);
     if (!(vmax * CH[p] > 0.01)) return null;
     let i = 0; while (i < v.length && v[i] * CH[p] <= 0.05) i++;
@@ -31,14 +32,13 @@ function skin(D, L, dur, from, to) {
     const o = { prop: p, from: r1(from), to: r1(to), ...((lo < Math.min(from, to) - 0.05 || hi > Math.max(from, to) + 0.05) && { range: [r1(lo), r1(hi)] }), window: [r2(T[i]), r2(T[j + 1])],
       speed: { peakAt: r2(T[i + peak + 1]), shape: beats.length > 2 ? `${beats.length} beats` : sd < 0.15 * mean ? "linear" : q < 0.3 ? "ease-out" : q > 0.7 ? "ease-in" : "ease-in-out" } };
     if (beats.length > 2) { // a cycle (a walk, a bob) or a wobble: its swings are the story. Shrinking swings settle; even ones keep going
-      const ext = vs.filter((x, k) => k > 0 && k < vs.length - 1 && (x - vs[k - 1]) * (vs[k + 1] - x) < 0 && Math.abs(x - to) > 0.01), amps = ext.map((x) => r1(Math.abs(x - to)));
-      o.swings = { count: amps.length, sizes: amps.slice(0, 8), settles: amps.length > 1 && amps.every((a, k) => k === 0 || a <= amps[k - 1] + 0.05) };
-      return o;
+      const ext = vs.filter((x, k) => k > 0 && k < vs.length - 1 && (x - vs[k - 1]) * (vs[k + 1] - x) < 0 && Math.abs(x - to) * CH[p] > 0.05), amps = ext.map((x) => r1(Math.abs(x - to)));
+      o.swings = { count: amps.length, sizes: amps.slice(0, 8), settles: amps.length > 1 && amps.every((a, k) => k === 0 || a <= amps[k - 1] * 1.02) };
     }
     const dir = Math.abs(to - from) > (hi - lo) * 0.05 ? Math.sign(to - from) : 0, tr = Math.abs(to - from) || hi - lo, d = vs.slice(i, j + 2).map((x) => (x - to) * (dir || 1));
     const past = dir ? Math.max(...d) : 0, crosses = d.slice(1).filter((x, k) => Math.sign(x) !== Math.sign(d[k]) && Math.abs(x - d[k]) > tr * 0.01).length;
     if (dir && past > tr * 0.02) o.overshoot = { by: r1(past), wobbles: crosses };
-    else if (!dir) { const far = Math.abs(hi - to) > Math.abs(lo - to) ? hi : lo; o.outAndBack = { to: r1(far), at: r2(T[vs.indexOf(far)]) }; } // out and back to where it was: a glance, a wave, a wobble
+    else if (!dir && !o.swings) { const far = Math.abs(hi - to) > Math.abs(lo - to) ? hi : lo; o.outAndBack = { to: r1(far), at: r2(T[vs.indexOf(far)]) }; } // out and back to where it was: a glance, a wave, a wobble
     return o;
   };
   const out = { layer: L.id, name: nameOf(D, L), window: [r2(t0), r2(t1)], moves: props.map(read).filter(Boolean) };
@@ -50,10 +50,11 @@ function skin(D, L, dur, from, to) {
   const own = props.filter((p) => p !== "x" && p !== "y").sort((p, q) => travel(q) - travel(p))[0];
   const main = far >= 4 && !(own && travel(own) > far) ? "position" : own ?? "position", at2 = here;
   out.main = main;
+  const rp = CH[main] >= 30 ? (x) => Math.round(x * 1000) / 1000 : r1;
   // ghosts: 8 evenly spaced frames across the window, and the spacing between them on the main channel (px for position)
   const G = 8, gt = [...Array(G + 1).keys()].map((k) => t0 + ((t1 - t0) * k) / G);
-  out.ghosts = gt.map((t) => { const [x, y] = here(t); return { t: r2(t), x: r1(x), y: r1(y), ...(main !== "position" && { [main]: r1(val(main, t)) }), o: r2(alpha(D, L, t)) }; });
-  out.spacing = gt.slice(1).map((t, k) => r1(main === "position" ? Math.hypot(at2(t)[0] - at2(gt[k])[0], at2(t)[1] - at2(gt[k])[1]) : Math.abs(val(main, t) - val(main, gt[k]))));
+  out.ghosts = gt.map((t) => { const [x, y] = here(t); return { t: r2(t), x: r1(x), y: r1(y), ...(main !== "position" && { [main]: rp(val(main, t)) }), o: r2(alpha(D, L, t)) }; });
+  out.spacing = gt.slice(1).map((t, k) => (main === "position" ? r1 : rp)(main === "position" ? Math.hypot(at2(t)[0] - at2(gt[k])[0], at2(t)[1] - at2(gt[k])[1]) : Math.abs(val(main, t) - val(main, gt[k]))));
   const v = T.slice(1).map((t, k) => (main === "position" ? Math.hypot(pos[k + 1][0] - pos[k][0], pos[k + 1][1] - pos[k][1]) : Math.abs(val(main, t) - val(main, T[k])) * CH[main]));
   if (main === "position") { const vmax = Math.max(...v), pk = v.indexOf(vmax), q = v.length > 1 ? pk / (v.length - 1) : 0.5; out.speed = { peakAt: r2(T[pk + 1]), pxPerFrame: r1(vmax) }; } // how fast it travels, at 60 fps
   // the path: an arc or a straight line (how far the middle bows off the line from start to end)
