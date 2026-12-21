@@ -62,7 +62,7 @@ async function token(env, b) {
   let p;
   try { p = (await crypto.subtle.verify("HMAC", await hmacKey(env), unb64u(sig), enc.encode(note))) && JSON.parse(new TextDecoder().decode(unb64u(note))); } catch {}
   if (!p || p.e < Date.now()) return fail("invalid_grant", "That code is wrong or expired: connect again");
-  if ((b.client_id && b.client_id !== p.c) || (b.redirect_uri && b.redirect_uri !== p.r)) return fail // redirect_uri may be left out: PKCE already ties the code to the app that asked("invalid_grant", "The code was issued to another app");
+  if ((b.client_id && b.client_id !== p.c) || (b.redirect_uri && b.redirect_uri !== p.r)) return fail("invalid_grant", "The code was issued to another app"); // redirect_uri may be left out: PKCE already ties the code to the app that asked
   if (b64u(new Uint8Array(await sha256(String(b.code_verifier ?? "")))) !== p.p) return fail("invalid_grant", "PKCE check failed");
   return mint(env, p.u, clientOf(p.c)?.n ?? "app");
 }
