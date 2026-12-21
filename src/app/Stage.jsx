@@ -10,15 +10,25 @@ const HINT = {
 const SHADOW = "shadow-[0_1px_2px_rgb(0_0_0/0.06),0_8px_32px_rgb(0_0_0/0.08)]";
 
 // A frame's name above it, the same size at any zoom; drag it to move the frame, click to edit that frame.
-function Label({ r, s, active, drag, setDrag }) {
+// The frame snaps (within 8 screen px) to the others' edges and to the 120 px gap new frames are placed with, so a board stays in tidy rows.
+const GAP = 120;
+function Label({ r, s, frames, active, drag, setDrag }) {
+  const size = (q) => (q.id === s.sceneId ? [s.doc.w, s.viewH] : s.board[q.id] ? [s.board[q.id].w, s.board[q.id].h] : null);
+  const snap = (dx, dy) => {
+    const [w, h] = size(r) ?? [0, 0], near = (v, c) => c.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b), Infinity), tol = 8 / s.zoom;
+    const others = frames.filter((o) => o.id !== r.id && size(o)), x = r.bx + dx, y = r.by + dy;
+    const nx = near(x, others.flatMap((o) => { const [ow, oh] = size(o); return [o.bx, o.bx + ow - w, o.bx + ow + GAP, o.bx - GAP - w]; }));
+    const ny = near(y, others.flatMap((o) => { const [, oh] = size(o); return [o.by, o.by + oh - h, o.by + oh + GAP, o.by - GAP - h]; }));
+    return { dx: Math.abs(nx - x) < tol ? nx - r.bx : dx, dy: Math.abs(ny - y) < tol ? ny - r.by : dy };
+  };
   const down = (e) => {
     e.stopPropagation(), e.currentTarget.setPointerCapture(e.pointerId);
     const x0 = e.clientX, y0 = e.clientY;
-    e.currentTarget.onpointermove = (m) => setDrag({ id: r.id, dx: (m.clientX - x0) / s.zoom, dy: (m.clientY - y0) / s.zoom });
+    e.currentTarget.onpointermove = (m) => setDrag({ id: r.id, ...snap((m.clientX - x0) / s.zoom, (m.clientY - y0) / s.zoom) });
     e.currentTarget.onpointerup = (u) => {
       u.currentTarget.onpointermove = u.currentTarget.onpointerup = null, setDrag(null);
-      const dx = (u.clientX - x0) / s.zoom, dy = (u.clientY - y0) / s.zoom;
-      Math.hypot(dx, dy) * s.zoom > 3 ? E.placeFrame(r.id, r.bx + dx, r.by + dy) : !active && E.openScene(r.id);
+      const raw = Math.hypot(u.clientX - x0, u.clientY - y0), { dx, dy } = snap((u.clientX - x0) / s.zoom, (u.clientY - y0) / s.zoom);
+      raw > 3 ? E.placeFrame(r.id, r.bx + dx, r.by + dy) : !active && E.openScene(r.id);
     };
   };
   const at = drag?.id === r.id ? drag : { dx: 0, dy: 0 };
@@ -66,7 +76,7 @@ export function Stage({ s }) {
         {frames.filter((r) => r.id !== s.sceneId && s.board[r.id]).map((r) => <Other key={r.id} r={r} d={s.board[r.id]} t={Math.min(still, s.board[r.id].duration)} drag={drag} />)}
         <LayerMenu s={s}><canvas ref={ref} width="640" height="400" aria-label="Animation canvas. Drag a layer to move it; the corner handle scales and the top handle rotates. Double-click a path to edit its points."
           style={{ left: me.bx + at.dx, top: me.by + at.dy, width: s.doc.w, height: s.viewH }} className={`absolute max-w-none touch-none max-md:pointer-events-none rounded-sm bg-white ${SHADOW} ${frames.length > 1 ? "outline outline-2 outline-primary/60" : ""}`} /></LayerMenu>
-        {frames.length > 1 && frames.map((r) => <Label key={r.id} r={r} s={s} active={r.id === s.sceneId} drag={drag} setDrag={setDrag} />)}
+        {frames.length > 1 && frames.map((r) => <Label key={r.id} r={r} s={s} frames={frames} active={r.id === s.sceneId} drag={drag} setDrag={setDrag} />)}
       </div>
       <div className="absolute bottom-3 right-3 flex items-center rounded-md border bg-card/95 text-xs shadow-sm backdrop-blur max-md:hidden">{/* − / the zoom (click: fit this frame) / + / all frames */}
         <button type="button" aria-label="Zoom out" title="Zoom out (⌘−)" className="grid size-7 place-items-center rounded-l-md hover:bg-muted" onClick={() => E.setZoom(s.zoom / 1.25)}><Minus className="size-3.5" /></button>
