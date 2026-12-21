@@ -132,3 +132,19 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
   .hero .btn { width: 100%; }
   .hero .demo img { max-width: 320px; margin-inline: auto; } /* the phone layout */
 }
+/* /docs */
+.docs { max-width: 760px; padding-block: 48px 96px; }
+.docs h1 { font-size: clamp(32px, 5vw, 48px); letter-spacing: -.03em; line-height: 1.1; margin: 0 0 16px; }
+.docs .lede { margin: 0 0 24px; max-width: none; }
+.docs h2 { font-size: 24px; letter-spacing: -.02em; margin: 56px 0 8px; scroll-margin-top: 72px; }
+.docs h2 + p { color: var(--mute); margin: 0 0 20px; }
+.docs details { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); margin-bottom: 8px; }
+.docs summary { cursor: pointer; padding: 14px 18px; font-weight: 600; }
+.docs details > :not(summary) { margin: 0 18px 14px; }
+.docs pre { overflow-x: auto; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.asks { padding-left: 20px; color: var(--mute); }
+.asks li + li { margin-top: 8px; }
+.tools { margin: 0; }
+.tools > div { display: grid; grid-template-columns: 11em 1fr; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.tools dd { margin: 0; color: var(--mute); }
+@media (max-width: 600px) { .tools > div { grid-template-columns: 1fr; } }

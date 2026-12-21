@@ -195,7 +195,7 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
   }
 };
 
-const TOOLS = [
+export const TOOLS = [
   { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", description: `${Object.keys(GUIDE).join(", ")}; any other word lists the topics, including ones added since this chat began` } }, ["topic"]), annotations: RO,
     run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
   { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first: each is a frame on a page of a file (files can sit in projects), at bx/by on the page's board, with when it was opened and last edited.", inputSchema: obj({}), annotations: RO,
