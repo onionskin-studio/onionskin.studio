@@ -12,7 +12,7 @@ const APPS = [
   ["Cursor", `<p>Add it to <code>~/.cursor/mcp.json</code> (or the project's <code>.cursor/mcp.json</code>), then sign in when Cursor asks:</p><pre><code>{ "mcpServers": { "onionskin": { "url": "${URL_}" } } }</code></pre>`],
   ["Codex CLI", `<pre><code>codex mcp add onionskin --url ${URL_}\ncodex mcp login onionskin</code></pre>`],
   ["VS Code", `<p>Command palette → <b>MCP: Add Server</b> → HTTP, paste the URL, and sign in when asked.</p>`],
-  ["An agent on a server", `<p>No browser to sign in with? Just add the URL. On its first call the agent gets a link with a code: open it (or go to <a href="/link">onionskin.studio/link</a>), check the code and click <b>Allow</b>.</p>`],
+  ["An agent on a server", `<p>No browser to sign in with? Just add the URL. On its first call the agent gets a link with a code: open it (or go to <a href="/link">onionskin.studio/link</a>), check the code and click <b>Allow</b>. The agent keeps the token in its secrets or env (e.g. <code>ONIONSKIN_TOKEN</code>), never in a file in its repo.</p>`],
 ];
 const ASKS = [
   "Make a button that presses and springs back, then critique it until every score is 8 or more.",
