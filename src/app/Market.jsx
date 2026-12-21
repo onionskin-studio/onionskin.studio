@@ -7,7 +7,7 @@ import { Preview, useClock } from "./Catalog";
 // The marketplace: design systems listed for everyone, by style. Open one to see its components playing; use it all (a file of your own with its
 // foundations, components and a wireframe to start from) or place one of its components in the file you're in.
 export function Market({ s }) {
-  const [style, setStyle] = useState(""), [open, setOpen] = useState(null), [busy, setBusy] = useState("");
+  const [style, setStyle] = useState(""), [open, setOpen] = useState(E.marketKit), [busy, setBusy] = useState("");
   const L = open && s.market.find((l) => l.id === open), t = useClock(!!L), here = !s.home && s.sceneId;
   const items = s.market.filter((l) => !style || l.style === style), count = (l) => Object.keys(l.library.components ?? {}).length;
   const use = async (id) => { setBusy(id); try { await E.useSystem(id); } finally { setBusy(""); } };

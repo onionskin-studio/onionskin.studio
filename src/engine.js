@@ -1017,6 +1017,7 @@ export async function publishLibrary() { // and its marketplace listing, if it h
 // ---- the marketplace: design systems anyone can use, by style; using one makes a file of your own with all its pages ----
 export const STYLES = { minimal: "Minimal", friendly: "Friendly", corporate: "Corporate", developer: "Developer", dark: "Dark", expressive: "Expressive" };
 const wantsMarket = new URLSearchParams(location.search).has("market"), KIT = "onion:useKit"; // /app?market: the marketplace, open to anyone
+export const marketKit = new URLSearchParams(location.search).get("market") || null; // /app?market=<id>: opened on that system's components
 export const openMarket = async (on = true) => {
   if (!on && !user) return location.assign("/"); // browsing signed out: closing it goes back to the site
   (marketOpen = on), (catalog = false), notify();
@@ -1083,11 +1084,12 @@ export function preview(cid, C, t, comps = {}, bg = "#ffffff") { // comps: what 
   if (!p || p.C !== C) {
     const tmp = { w: 2000, h: 2000, bg, duration: 1, layers: [layer("instance", { id: "i", component: cid, x: 1000, y: 1000, w: 0, h: 0 })], components: { ...comps, [cid]: C } }, D = expand(tmp), xs = [], ys = [];
     const span = Math.max(1, ...C.layers.flatMap((L) => Object.values(L.keys).flatMap((k) => k.map((x) => x.t))));
-    for (const t of [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => f * span)) for (const K of D.layers) if (!["instance", "group", "camera"].includes(K.type)) { const m = matrix(D, K, t), [a, b, c, d] = box(K, t, ...(K.type === "text" ? (() => { const T = layoutText(D, K); return [T.w, T.h]; })() : [K.w, K.h])); for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(m, u, v); xs.push(x), ys.push(y); } }
+    let loading = false; // a font still on its way: text measures nothing yet, so measure again next time rather than keep a crop too tight
+    for (const t of [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => f * span)) for (const K of D.layers) if (!["instance", "group", "camera"].includes(K.type)) { const m = matrix(D, K, t), [a, b, c, d] = box(K, t, ...(K.type === "text" ? (() => { const T = layoutText(D, K); if (T.loading) loading = true; return [T.w, T.h]; })() : [K.w, K.h])); for (const [u, v] of [[a, b], [c, b], [c, d], [a, d]]) { const [x, y] = apply(m, u, v); xs.push(x), ys.push(y); } }
     const pad = 16, [x0, y0, x1, y1] = xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [950, 950, 1050, 1050], dur = Math.max(1, ...C.layers.flatMap((L) => Object.values(L.keys).flatMap((k) => k.map((x) => x.t))));
     tmp.layers[0].x = 1000 - x0 + pad, tmp.layers[0].y = 1000 - y0 + pad;
     p = { C, doc: { ...tmp, w: Math.ceil(x1 - x0 + 2 * pad), h: Math.ceil(y1 - y0 + 2 * pad), duration: dur + 0.6, bg } };
-    previews.set(cid, p);
+    if (!loading) previews.set(cid, p);
   }
   // t < 0: a still from the middle
   return { src: frameSvg_(p.doc, t < 0 ? p.doc.duration / 2 : t % p.doc.duration), w: p.doc.w, h: p.doc.h, duration: p.doc.duration };
