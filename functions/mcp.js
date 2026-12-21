@@ -287,6 +287,26 @@ export const TOOLS = [
       const [row] = await db(env, "scenes", { method: "POST", body: JSON.stringify({ user_id: uid, name: String(a.name).slice(0, 80) || "Untitled", doc: d, ...(a.file && { file_id: a.file }), ...(a.page && { page_id: a.page }) }) }); // no file: the database makes one (and a page); a frame lands right of the page's others
       return text({ created: row.id, name: row.name, file: row.file_id, page: row.page_id });
     } },
+  { name: "arrange_frames", description: "Lay out the frames on a page's board (where the user sees them side by side): by default a tidy row, tops aligned, gap px apart (columns: a grid), in the order given (else as they sit now, left to right); or positions to put frames exactly. Moves frames only, not what's in them.",
+    inputSchema: obj({ scene: { type: "string", description: "any frame on the page (default: the open one)" }, order: { type: "array", items: { type: "string" }, description: "scene ids, first to last (others follow)" }, columns: { type: "integer", minimum: 1 }, gap: { type: "number", minimum: 0, description: "px, default 120" },
+      positions: { type: "array", maxItems: 100, items: obj({ scene: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, ["scene", "x", "y"]), description: "instead: each frame's top-left on the board" } }),
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), [{ page_id: pg } = {}] = await db(env, `scenes?id=eq.${row.id}&select=page_id`);
+      const fr = await db(env, `scenes?page_id=eq.${pg}&user_id=eq.${uid}&select=id,name,bx,by,w:doc->w,h:doc->h,ch:doc->ch`);
+      let at;
+      if (a.positions?.length) {
+        const bad = a.positions.filter((p) => !fr.some((r) => r.id === p.scene));
+        if (bad.length) throw new Error(`Not frames on this page: ${bad.map((p) => p.scene).join(", ")}. Its frames: ${fr.map((r) => `${r.id} (${r.name})`).join(", ")}`);
+        at = a.positions.map((p) => ({ id: p.scene, bx: Math.round(p.x), by: Math.round(p.y) }));
+      } else {
+        const gap = a.gap ?? 120, rank = (r) => { const i = (a.order ?? []).indexOf(r.id); return i < 0 ? Infinity : i; };
+        const list = [...fr].sort((p, q) => rank(p) - rank(q) || p.bx - q.bx || p.by - q.by), cols = a.columns ?? list.length;
+        let x = 0, y = 0, rowH = 0; at = [];
+        list.forEach((r, i) => { if (i && i % cols === 0) (x = 0), (y += rowH + gap), (rowH = 0); at.push({ id: r.id, bx: x, by: y }); x += r.w + gap; rowH = Math.max(rowH, r.ch > r.h ? r.ch : r.h); }); // a scrolling frame shows its whole page while edited
+      }
+      for (const p of at) await db(env, `scenes?id=eq.${p.id}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ bx: p.bx, by: p.by }) });
+      return text({ arranged: at.map((p) => ({ scene: p.id, name: fr.find((r) => r.id === p.id).name, x: p.bx, y: p.by })) });
+    } },
   { name: "apply_motion", description: 'Key a proven motion preset onto a rig instead of guessing timings. guide "motions" lists each with its roles. roles: role → layer id (or ids).',
     inputSchema: obj({ scene: SCENE, motion: { type: "string", enum: Object.keys(MOTIONS) }, roles: { type: "object", additionalProperties: { type: ["string", "array"], items: { type: "string" } } }, at: { type: "number", description: "start, seconds (default 0)" }, size: { type: "number", description: "default 1" } }, ["motion", "roles"]),
     run: async (a, { env, uid }) => {
