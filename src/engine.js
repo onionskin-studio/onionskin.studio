@@ -923,12 +923,14 @@ export const goHome = async () => {
   pause(), (settings = false), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
 };
 addEventListener("popstate", () => { const q = new URLSearchParams(location.search), id = q.get("s"); project = q.get("p"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
-async function loadThumbs() { // each file card's page (its last opened) at its middle frame, drawn here from its saved doc, a few at a time so they show as they come
-  const { data: ls } = await sb.from("scenes").select("id,file_id").order("opened_at", { ascending: false });
+async function loadThumbs() { // each file card's page (its last opened) at its middle frame, drawn here from its saved doc, a few at a time so they show as they come; only the files in the folder you're looking at
+  const p = project, q = sb.from("files").select("id"), { data: fs } = await (p ? q.eq("project_id", p) : q.is("project_id", null));
+  const { data: ls } = await sb.from("scenes").select("id,file_id").in("file_id", (fs ?? []).map((f) => f.id)).order("opened_at", { ascending: false });
   const seen = new Set(), ids = (ls ?? []).filter((r) => !seen.has(r.file_id) && seen.add(r.file_id)).map((r) => r.id); // the same page Home shows (its ps[0])
   for (let i = 0; i < ids.length; i += 4) {
     const { data } = await sb.from("scenes").select("id,doc").in("id", ids.slice(i, i + 4));
     for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
+    if (p !== project) return; // they left the folder
     thumbs = { ...thumbs }, notify();
   }
 }
@@ -1132,7 +1134,7 @@ export const duplicateFile = async (f) => {
   await sb.from("scenes").insert((data ?? []).map((p) => ({ ...p, file_id: nf.id })));
   listScenes(), loadThumbs();
 };
-export const openProject = (id) => { project = id; history.pushState(null, "", id ? "/app?p=" + id : "/app"); notify(); };
+export const openProject = (id) => { project = id; history.pushState(null, "", id ? "/app?p=" + id : "/app"); notify(), loadThumbs(); };
 export const newProject = async () => { const name = await ask("Name the project", "Untitled project"); if (!name) return; const { data, error } = await sb.from("projects").insert({ name }).select("id").single(); error ? toast(error.message) : (await listScenes(), openProject(data.id)); };
 export const renameProject = async (p) => { const name = await ask("Rename the project", p.name); if (name && name !== p.name) await sb.from("projects").update({ name }).eq("id", p.id), listScenes(); };
 export const deleteProject = async (p) => { if (await sure(`Delete the project “${p.name}”? Its files stay, outside any project.`, { ok: "Delete", danger: true })) await sb.from("projects").delete().eq("id", p.id), project === p.id && openProject(null), listScenes(); };
