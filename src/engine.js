@@ -923,10 +923,14 @@ export const goHome = async () => {
   pause(), (settings = false), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
 };
 addEventListener("popstate", () => { const q = new URLSearchParams(location.search), id = q.get("s"); project = q.get("p"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
-async function loadThumbs() { // each scene's middle frame, drawn here from its saved doc
-  const { data } = await sb.from("scenes").select("id,doc");
-  for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
-  thumbs = { ...thumbs }, notify();
+async function loadThumbs() { // each file card's page (its last opened) at its middle frame, drawn here from its saved doc, a few at a time so they show as they come
+  const { data: ls } = await sb.from("scenes").select("id,file_id").order("opened_at", { ascending: false });
+  const seen = new Set(), ids = (ls ?? []).filter((r) => !seen.has(r.file_id) && seen.add(r.file_id)).map((r) => r.id); // the same page Home shows (its ps[0])
+  for (let i = 0; i < ids.length; i += 4) {
+    const { data } = await sb.from("scenes").select("id,doc").in("id", ids.slice(i, i + 4));
+    for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
+    thumbs = { ...thumbs }, notify();
+  }
 }
 // A new file (its first page; the database makes the file), in the project you're in.
 export const newScene = async (name, ex, d) => {
