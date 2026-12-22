@@ -201,7 +201,7 @@ section.closer { padding-bottom: 0; }
 
 /* The design-system carousel: the one in view centred, its neighbours peeking (scroll-snap does the swiping) */
 .carousel { margin-top: 8px; }
-.slides { --w: min(80vw, 960px); display: flex; gap: 20px; margin: 0; padding: 8px calc((100% - var(--w)) / 2) 4px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.slides { --w: min(80vw, 960px); position: relative; display: flex; gap: 20px; margin: 0; padding: 8px calc((100% - var(--w)) / 2) 4px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .slides::-webkit-scrollbar { display: none; }
 .slides:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
 .slide { flex: 0 0 var(--w); min-width: 0; scroll-snap-align: center; opacity: .45; transform: scale(.82); transition: opacity .3s ease-out, transform .3s ease-out; }

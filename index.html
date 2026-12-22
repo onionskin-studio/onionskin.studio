@@ -10,7 +10,7 @@
 <meta property="og:url" content="https://onionskin.studio/">
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css?v=26">
+<link rel="stylesheet" href="/site.css?v=27">
 <script>
 if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); // share links from before the studio moved to /app
 </script>
@@ -221,7 +221,8 @@ document.addEventListener("click", (e) => { const b = e.target.closest("[data-co
   const c = document.querySelector(".carousel"); if (!c) return;
   const track = c.querySelector(".slides"), slides = [...track.children], dots = [...c.querySelectorAll(".dots i")];
   const at = () => Math.round(track.scrollLeft / (slides[1].offsetLeft - slides[0].offsetLeft));
-  const go = (i) => slides[(i + slides.length) % slides.length].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest", inline: "center" });
+  // Scrolls the track only: scrollIntoView would also scroll the page to bring the slide into view
+  const go = (i) => { const s = slides[(i + slides.length) % slides.length]; track.scrollTo({ left: s.offsetLeft - (track.clientWidth - s.offsetWidth) / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
   let timer = 0; const stop = () => clearInterval(timer);
   c.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => (stop(), go(at() + +b.dataset.go))));
   const mark = () => { const i = at(); dots.forEach((d, k) => d.classList.toggle("on", k === i)); slides.forEach((s, k) => s.classList.toggle("on", k === i)); };
