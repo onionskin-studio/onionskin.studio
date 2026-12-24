@@ -44,7 +44,7 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
   <div class="wrap hero">
     <div>
       <p class="eyebrow">The open source alternative to Figma Motion</p>
-      <h1>The <span class="snap">motion</span> studio for AI agents.</h1>
+      <h1>The <span class="bounce">motion</span> studio for AI agents.</h1>
       <p class="lede">Design the motion before you build it. Your agent drives every control, sees every frame, critiques it like a motion director, then builds your site with it.</p>
       <div class="ctas">
         <a class="btn primary" href="/app" data-in-label="Your files →">Open studio</a>
@@ -197,9 +197,9 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
 <script>
 // "move" starts hopping (every 5s) when the closer comes into view
 new IntersectionObserver((es, io) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("go"), io.disconnect())), { threshold: 0.6 }).observe(document.querySelector(".hop"));
-// "motion" snaps in from the side it sits on: from the right when the headline wraps it to the end of a line (phones)
-const snap = document.querySelector(".snap"), side = () => { const w = snap.getBoundingClientRect(), h = snap.parentElement.getBoundingClientRect(); snap.style.setProperty("--d", w.left + w.width / 2 > h.left + h.width / 2 ? -1 : 1); };
-side(), document.fonts.ready.then(side), addEventListener("resize", side); // again once the font has loaded: it changes where the line wraps
+// The logo pops in once, then its circles wobble again every 5s: replayed from 0.9s in (after its 0.6s delay), where they're already at rest, so it never disappears
+const logo = document.querySelector(".mark.intro").getAnimations({ subtree: true }).filter((a) => a.animationName?.startsWith("mk-a"));
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) { const again = () => Promise.all(logo.map((a) => a.finished)).then(() => setTimeout(() => { logo.forEach((a) => { a.currentTime = 1500; a.play(); }); again(); }, 1450)); again(); }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }); });
 </script>
 <script>
