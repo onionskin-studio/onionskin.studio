@@ -3,7 +3,7 @@ import { LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import * as E from "@/engine";
 
-// A share link: only the artwork, filling the screen on its own background colour, and a play button. A tap anywhere plays or pauses.
+// A share link: only the artwork, filling the screen on its own background colour. It starts by itself (a play button if the visitor prefers reduced motion); a tap anywhere pauses or plays.
 // The way into the studio appears once it has played through.
 export function Viewer({ s }) {
   const box = useRef(null), ref = useRef(null), { doc, link, playing } = s;

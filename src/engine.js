@@ -662,7 +662,7 @@ function play() {
   if (!doc.loop && T >= doc.duration) T = 0;
   (playing = true), fitIfLost(), (last = performance.now()), notify();
   const step = (now) => {
-    T += (now - last) / 1000, (last = now);
+    T += Math.min(now - last, 250) / 1000, (last = now); // capped: a tab opened or left in the background carries on where it was
     if (T >= doc.duration) (played = true), doc.loop ? (T %= doc.duration) : ((T = doc.duration), pause());
     paint(), notify();
     if (playing) raf = requestAnimationFrame(step);
@@ -1207,3 +1207,4 @@ export const turnOff = async () => { await window.anymcp?.disable?.(), await sb.
 
 rebuild();
 const linked = fromLink();
+if (opened) linked.then((ok) => ok && !playing && !matchMedia("(prefers-reduced-motion: reduce)").matches && play()); // a share link starts by itself; the play button stays for pausing, and for reduced motion
