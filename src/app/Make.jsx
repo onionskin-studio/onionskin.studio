@@ -11,7 +11,7 @@ const prompt = (who, kind, ref) => `Use the Onionskin connector to make an anima
 
 First ask me who it's from, and two or three quick questions about ${who}: what they look like, what they love, what we do together.
 ${ref ? `
-Match the quality and mood of this card, but draw new people and a new scene: ${ref} (use it with set_reference).
+Match the quality and mood of this card, but draw a new scene for ${who}, without its people, names or logo: ${ref} (use it with set_reference).
 ` : ""}
 Keep the words to three short lines: "To ${who}", the greeting, and who it's from. Name the scene with the greeting and ${who}'s name.
 
