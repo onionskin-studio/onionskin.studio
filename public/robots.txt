@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://onionskin.studio/sitemap.xml

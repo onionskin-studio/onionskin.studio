@@ -1,4 +1,5 @@
 // /s/<share slug>: the app, with the scene's name and a picture of it in the head, so the link shows a preview in chats and on social media.
+// Not for search engines: a share link is only for whoever it's sent to.
 // The preview is an extra: if the scene can't be looked up, the plain page still opens.
 import { SUPABASE_URL, SUPABASE_KEY } from "../../core.js";
 
@@ -11,6 +12,6 @@ export async function onRequestGet({ request, env, params }) {
   return new HTMLRewriter()
     .on("title", { element: (e) => void e.setInnerContent(row.name) })
     .on('meta[name="description"]', { element: (e) => void e.setAttribute("content", about) })
-    .on("head", { element: (e) => void e.append(Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${esc(v)}">\n`).join("") + '<meta name="twitter:card" content="summary_large_image">\n', { html: true }) })
+    .on("head", { element: (e) => void e.append(Object.entries(tags).map(([k, v]) => `<meta property="${k}" content="${esc(v)}">\n`).join("") + '<meta name="twitter:card" content="summary_large_image">\n<meta name="robots" content="noindex">\n', { html: true }) })
     .transform(page);
 }
