@@ -61,7 +61,7 @@ export function clean(d) {
   const num = (v, def) => (Number.isFinite(v) ? v : def), col = (v, def) => (HEX.test(v) ? v : def);
   const fonts = (Array.isArray(d.fonts) ? d.fonts : []).filter((f) => typeof f?.family === "string" && f.family && typeof f.url === "string" && f.url.startsWith(FONT_URL)).slice(0, 24)
     .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
-  const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), ...(num(d.ch, 0) > num(d.h, 400) && { ch: Math.round(clamp(d.ch, 100, 20000)) }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false,
+  const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), ...(num(d.ch, 0) > num(d.h, 400) && { ch: Math.round(clamp(d.ch, 100, 20000)) }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false, ...(num(d.poster, -1) >= 0 && { poster: Math.min(d.poster, 20) }), // poster: the moment its link preview shows, in seconds
     layers: cleanLayers(d.layers, MAX_LAYERS) };
   const colors = Object.entries(d.colors && typeof d.colors === "object" ? d.colors : {}).filter(([k, v]) => VAR.test(k) && HEX.test(v)).slice(0, 64);
   if (colors.length) out.colors = Object.fromEntries(colors); // the file's named colours: layers point at them with fillVar/strokeVar

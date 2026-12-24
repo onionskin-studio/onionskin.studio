@@ -1,4 +1,4 @@
-// /og/<share slug>.png: a published scene's preview picture, 1200×630 on its own background colour: where it rests (as in embeds), or halfway if that's empty.
+// /og/<share slug>.png: a published scene's preview picture, 1200×630 on its own background colour: at its poster moment, else where it rests (as in embeds), or halfway if that's empty.
 import { clean, expand, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../../core.js";
 import { loadFonts } from "../../fonts.js";
 import { png, rgba } from "../_lib/png.js";
@@ -14,7 +14,7 @@ export async function onRequestGet({ request, env, params }) {
   await loadFonts(expand(doc), getFont);
   const svg = (w, h, box, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${box}" preserveAspectRatio="none">${body}</svg>`;
   let art, b;
-  for (const t of [doc.loop ? 0 : doc.duration, doc.duration / 2]) {
+  for (const t of [doc.poster ?? (doc.loop ? 0 : doc.duration), doc.duration / 2]) {
     // what's drawn, from a small render: the picture closes in on it, so a small card on a big plain page still reads
     art = frameSvg(doc, t);
     const s = 160 / Math.max(doc.w, doc.h), { px, w, h } = await rgba(svg(Math.round(doc.w * s), Math.round(doc.h * s), `0 0 ${doc.w} ${doc.h}`, art));
