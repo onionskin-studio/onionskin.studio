@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen, making, starting });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen, making, starting, kit: startKit });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -914,7 +914,7 @@ async function signedIn(session) {
   else (home = true), history.replaceState(null, "", "/app"), loadThumbs();
   subscribe_(), loadBar();
   const kit = localStorage.getItem(KIT); // chosen in the marketplace before signing in: start with it
-  if (kit) { localStorage.removeItem(KIT); await loadLibs(); if (market.some((l) => l.id === kit)) await useSystem(kit); }
+  if (kit) localStorage.removeItem(KIT), await useSystem(kit);
   else if (wantsMarket) openMarket();
 }
 const subscribe_ = () => (channel ??= sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe());
@@ -1033,6 +1033,10 @@ export async function publishLibrary() { // and its marketplace listing, if it h
 }
 // ---- the marketplace: design systems anyone can use, by style; using one makes a file of your own with all its pages ----
 export const STYLES = { minimal: "Minimal", friendly: "Friendly", corporate: "Corporate", developer: "Developer", dark: "Dark", expressive: "Expressive" };
+const kitImg = async (l) => { const d = clean({ ...l.cover, components: { ...l.library.components, ...l.cover.components } }); if (d) return await fontsLoaded(d), "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, 0)); }; // its first frame
+let startKit = starting ? /^[0-9a-f-]{36}$/.exec(new URLSearchParams(location.search).get("kit") ?? "")?.[0] && {} : null; // /start?kit=<id>: starting from that design system ({} while it loads, null if it's gone)
+if (startKit) sb.from("market").select("file_id,name,library,cover:pages->0->frames->0->doc").eq("file_id", new URLSearchParams(location.search).get("kit")).maybeSingle().then(async ({ data: l }) => { (startKit = l && { id: l.file_id, name: l.name }), notify(); if (l?.cover) (startKit = { ...startKit, img: await kitImg(l) }), notify(); });
+export const kitInStudio = () => localStorage.setItem(KIT, startKit.id); // then /app makes the copy, after signing in if need be
 const wantsMarket = new URLSearchParams(location.search).has("market"), KIT = "onion:useKit"; // /app?market: the marketplace, open to anyone
 export const marketKit = new URLSearchParams(location.search).get("market") || null; // /app?market=<id>: opened on that system's components
 export const openMarket = async (on = true) => {
@@ -1040,7 +1044,7 @@ export const openMarket = async (on = true) => {
   (marketOpen = on), (catalog = false), notify();
   if (!on) return;
   await loadLibs();
-  for (const l of market) if (l.cover && !l.img) { const d = clean({ ...l.cover, components: { ...l.library.components, ...l.cover.components } }); if (d) await fontsLoaded(d), (l.img = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, 0))); }
+  for (const l of market) if (l.cover && !l.img) l.img = await kitImg(l);
   notify();
 };
 const pagesSnap = async (f, library) => { // the file's pages and frames, their components left to the library where it has them
@@ -1048,21 +1052,11 @@ const pagesSnap = async (f, library) => { // the file's pages and frames, their 
   return pagesOf(f).map((p) => ({ name: p.name, frames: (data ?? []).filter((r) => r.page_id === p.id && r.doc).map(({ name, doc: d, bx, by }) => ({ name, bx, by, doc: { ...d, components: Object.fromEntries(Object.entries(d.components ?? {}).filter(([k]) => !library.components[k])) } })) })).filter((p) => p.frames.length);
 };
 export async function useSystem(id) {
-  if (!user) return localStorage.setItem(KIT, id), location.assign("/login?next=/app"); // sign in first; it's made right after
-  const L = market.find((x) => x.id === id), { data: row, error: e } = await sb.from("market").select("pages").eq("file_id", id).single();
-  if (e || !row.pages?.length) return toast(e?.message ?? "This listing has no pages to copy");
-  const { data: f, error } = await sb.from("files").insert({ name: L.name.slice(0, 80), project_id: project }).select("id").single();
+  if (!user) return location.assign("/start?kit=" + id); // signed out: with their own AI, or from there into the studio
+  toast("Making your copy…");
+  const { data, error } = await sb.rpc("copy_system", { mid: id, project });
   if (error) return toast(error.message);
-  let first;
-  for (const p of row.pages) {
-    const { data: pg, error } = await sb.from("pages").insert({ file_id: f.id, name: p.name.slice(0, 80) }).select("id").single();
-    if (error) return toast(error.message);
-    const { data: rows, error: e2 } = await sb.from("scenes").insert(p.frames.map((x) => ({ name: x.name.slice(0, 80), file_id: f.id, page_id: pg.id, bx: x.bx, by: x.by, doc: { ...x.doc, components: { ...L.library.components, ...x.doc.components } } }))).select("id");
-    if (e2) return toast(e2.message);
-    first ??= rows[0]?.id;
-  }
-  (marketOpen = false), sb.rpc("market_use", { id }), await listScenes();
-  if (first) await openScene(first);
+  (marketOpen = false), await openScene(data.created);
 }
 export async function listInMarket(style) {
   const f = fileOf(), library = await publishLibrary();

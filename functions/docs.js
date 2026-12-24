@@ -18,7 +18,7 @@ const APPS = [
 const ASKS = [
   "Make a button that presses and springs back, then critique it until every score is 8 or more.",
   "Animate a toast that slides in from the top, waits, and leaves. Export the CSS and build it into my site.",
-  "Start from the Material design system and make the pricing cards stagger in as they scroll into view.",
+  "Start from the MUI design system and make the pricing cards stagger in as they scroll into view.",
   "Rig Pip and make him wave, then show me the frames at 0.2, 0.4 and 0.6 seconds.",
 ];
 

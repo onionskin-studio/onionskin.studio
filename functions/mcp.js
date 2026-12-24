@@ -82,6 +82,13 @@ async function userOf(request, env) {
   const r = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${tok}` } });
   return r.ok ? (await r.json()).id : null;
 }
+async function copySystem(env, uid, a) { // a marketplace system as a file of the user's own, with all its pages: what "Use this system" makes in the studio (src/engine.js useSystem)
+  const all = await db(env, "market?select=file_id,name&order=uses.desc"), q = String(a.system).trim().toLowerCase();
+  const m = all.find((l) => l.file_id === q || l.name.toLowerCase() === q) ?? all.find((l) => q && l.name.toLowerCase().includes(q));
+  if (!m) throw new Error(`No design system called that in the marketplace. There are: ${all.map((l) => l.name).join(", ")}`);
+  const [made, [{ parts }]] = await Promise.all([db(env, "rpc/copy_system", { method: "POST", body: JSON.stringify({ mid: m.file_id, new_name: String(a.name || m.name), uid }) }), db(env, `market?file_id=eq.${m.file_id}&select=parts:library->components`)]);
+  return { ...made, system: m.name, components: Object.entries(parts).map(([id, c]) => `${id} (${c.name})`), next: "Look at the example screens (render_frames), then new_scene with a page's id for your own frame, and place components with add_layers type instance. get_scene there lists each one's parts." };
+}
 async function load(env, uid, id) {
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
   const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=opened_at.desc&limit=1&select=id,user_id,name,doc,crit,file_id`);
@@ -276,9 +283,10 @@ export const TOOLS = [
       }
       return [{ type: "image", data: await filmstrip(doc, times, a.large ? 640 : 320, F?.b), mimeType: "image/png" }, ...text(`Frames at ${times.join(", ")}s of ${doc.duration}s${doc.loop ? " (loops)" : ""}.`), ...fontNote(doc)];
     } },
-  { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. demo: the plain bouncing-ball demo.',
-    inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a frame on its first page" }, page: { type: "string", description: "a page id (list_scenes): add the scene as a frame on it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, demo: { type: "boolean" } }, ["name"]),
+  { name: "new_scene", description: 'Start a new scene (it becomes the open one): a new file; or a frame beside the others on a page (page: its id; or file: on that file\'s first page) for another option of a wireframe or another screen size, seen side by side on the board. example: start from a house example (guide "rigging" says what each is) rather than a blank canvas. system: start from a marketplace design system (shadcn/ui, MUI, Ant Design, Mantine, Chakra UI, HeroUI, Radix Themes, Fluent UI, Carbon, Primer…): a new file with its foundations, components and example screens; then add your own frame on one of its pages (page), which starts with all its components. demo: the plain bouncing-ball demo.',
+    inputSchema: obj({ name: { type: "string" }, file: { type: "string", description: "a file id (list_scenes): add the scene as a frame on its first page" }, page: { type: "string", description: "a page id (list_scenes): add the scene as a frame on it" }, example: { type: "string", enum: Object.keys(EXAMPLES) }, system: { type: "string", description: "a marketplace design system's name or id; an unknown name answers with the list" }, demo: { type: "boolean" } }, ["name"]),
     run: async (a, { env, uid }) => {
+      if (a.system) return text(await copySystem(env, uid, a));
       const d = a.example ? EXAMPLES[a.example].doc() : a.demo ? demo() : { ...demo(), layers: [] };
       if (a.file || a.page) { // a new frame starts with the file's components
         const sib = await db(env, `scenes?${a.page ? `page_id=eq.${encodeURIComponent(a.page)}` : `file_id=eq.${encodeURIComponent(a.file)}`}&user_id=eq.${uid}&select=doc`).catch(() => []);
@@ -715,7 +723,7 @@ export async function onRequestPost({ request, env }) {
     const before = SHOW.has(tool.name) && tool.name !== "new_scene" ? await load(env, uid, args.scene).then((r) => r.doc, () => null) : null;
     const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
     let structured = content.structured ?? (SHOW.has(tool.name) ? { guides: [] } : undefined); // a tool with an outputSchema always answers with it
-    if (SHOW.has(tool.name)) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
+    if (SHOW.has(tool.name) && !args.system) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
       let d = row.doc;
       const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
       const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), ids = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id).slice(0, 12);

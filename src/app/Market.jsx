@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Plus, Store, X } from "lucide-react";
+import { ArrowLeft, Plus, Sparkles, Store, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import * as E from "@/engine";
 import { Preview, useClock } from "./Catalog";
@@ -11,7 +11,7 @@ export function Market({ s }) {
   const L = open && s.market.find((l) => l.id === open), t = useClock(!!L), here = !s.home && s.sceneId;
   const items = s.market.filter((l) => !style || l.style === style), count = (l) => Object.keys(l.library.components ?? {}).length;
   const use = async (id) => { setBusy(id); try { await E.useSystem(id); } finally { setBusy(""); } };
-  const useBtn = (l, cls = "") => <Button size="sm" className={"h-8 text-xs " + cls} disabled={!!busy} onClick={() => use(l.id)}><Plus /> {busy === l.id ? "Making your copy…" : s.user ? "Use this system" : "Sign in to use this"}</Button>;
+  const useBtn = (l, cls = "") => <div className={"flex gap-2 [&>*]:h-8 [&>*]:flex-1 [&>*]:text-xs max-sm:[&>*]:h-11 " + cls}><Button size="sm" disabled={!!busy} onClick={() => use(l.id)}><Plus /> {busy === l.id ? "Making your copy…" : "Use this system"}</Button>{s.user && <Button asChild size="sm" variant="outline"><a href={"/start?kit=" + l.id}><Sparkles /> Use with your AI</a></Button>}</div>;
   const meta = (l) => `${E.STYLES[l.style]} · ${count(l)} component${count(l) === 1 ? "" : "s"} · by ${l.author || "someone"}${l.uses ? ` · used ${l.uses} time${l.uses === 1 ? "" : "s"}` : ""}`;
   const tab = (k, v) => <button key={k} type="button" aria-pressed={style === k} onClick={() => setStyle(k)} className="shrink-0 rounded-full border px-3 py-1 text-xs aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">{v}</button>;
   return (
@@ -49,7 +49,7 @@ export function Market({ s }) {
               <div className="px-3 py-2.5">
                 <p className="truncate text-sm font-medium">{l.name}</p>
                 <p className="truncate text-xs text-muted-foreground">{meta(l)}</p>
-                <div className="mt-2">{useBtn(l, "w-full")}</div>
+                {useBtn(l, "mt-2")}
               </div>
             </li>
           ))}

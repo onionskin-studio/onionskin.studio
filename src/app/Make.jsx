@@ -36,12 +36,15 @@ Match the quality and mood of this card, but draw a new scene for ${who}, withou
 Keep the words to three short lines: "To ${who}", the greeting, and who it's from. Name the scene with the greeting and ${who}'s name.
 
 ${rules("")}`;
-const prompt = (what) => `Use Onionskin to make this, in a new scene: ${what}.
-
+const prompt = (what, kit) => `Use Onionskin to make this${kit ? ` with the ${kit.name}` : ", in a new scene"}: ${what}.
+${kit ? `
+Start with new_scene and system "${kit.id}": it puts the design system in my files. Then add a new frame on one of its pages and build with its components and colours.
+` : ""}
 First ask me two or three quick questions about it.
 
 ${rules(", and the CSS if it's for a website or an app")}`;
-const IDEAS = { "Waving character": "A character who waves hello", "Birthday card": "A birthday card for a friend", "Springy button": "A button that springs when pressed", "Logo reveal": "A logo that draws itself" }, FIRST = IDEAS["Waving character"];
+const IDEAS = { "Waving character": "A character who waves hello", "Birthday card": "A birthday card for a friend", "Springy button": "A button that springs when pressed", "Logo reveal": "A logo that draws itself" };
+const KIT_IDEAS = { "Pricing page": "A pricing page", "Sign-in page": "A sign-in page", "Settings page": "A settings page", "Landing page": "A landing page" };
 const copy = (t) => navigator.clipboard.writeText(t).then(() => toast("Copied"), () => toast("Couldn't copy: select the text and copy it"));
 
 const Step = ({ n, title, children }) => (
@@ -57,12 +60,13 @@ const Out = ({ href, children, ...p }) => ( // cursor:// opens the app, so there
 const Text = ({ label, children }) => <p tabIndex={0} role="group" aria-label={label} className="mb-3 max-h-56 select-text overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/50 p-3 text-sm leading-relaxed">{children}</p>;
 
 // /start: where new people begin, making something with the AI they already have. Open to anyone: connecting is what signs them up.
-// /app?make=<share slug> is the same for a card like the one they were sent.
+// /start?kit=<id> is the same from a design system in the marketplace, and /app?make=<share slug> for a card like the one they were sent.
 export function Make({ s }) {
-  const [what, setWhat] = useState(""), [ai, setAi] = useState("Claude"), [apps, setApps] = useState([]), { link, making } = s, here = making && link && !link.gone;
+  const [what, setWhat] = useState(""), [ai, setAi] = useState("Claude"), [apps, setApps] = useState([]), { link, making, kit } = s, here = making && link && !link.gone;
   const A = AIS[ai], name = ai === "Another AI" ? "your AI" : ai, out = outside(location.pathname + location.search);
-  const text = making ? cardPrompt(what.trim() || "my friend", E.cardKind(link?.name) ?? "greeting card", here && `${location.origin}/og/${making}.png`) : prompt(what.trim().replace(/\.$/, "") || FIRST);
-  useEffect(() => { document.title = `${making ? "Make your own card" : "Start with your AI"} · onionskin.studio`; }, []);
+  const ideas = kit ? KIT_IDEAS : IDEAS, first = Object.values(ideas)[0], title = making ? "Make your own card" : kit ? `Start from the ${kit.name ?? "design system"}` : "Start with your AI";
+  const text = making ? cardPrompt(what.trim() || "my friend", E.cardKind(link?.name) ?? "greeting card", here && `${location.origin}/og/${making}.png`) : prompt(what.trim().replace(/\.$/, "") || first, kit?.id && kit);
+  useEffect(() => { document.title = `${title} · onionskin.studio`; }, [title]);
   useEffect(() => { // shows what's connected when they come back from their AI
     if (!s.user) return;
     const look = () => E.connectedApps().then((l) => setApps([...new Set(l.filter((a) => a.name.startsWith("oauth:")).map((a) => a.name.slice(6)))]));
@@ -77,13 +81,14 @@ export function Make({ s }) {
       </header>
       <main className="mx-auto max-w-xl px-4 pb-36 pt-6">
         {here && <img src={`/og/${making}.png`} alt={link.name} width="1200" height="630" className="mb-6 h-auto w-full rounded-xl border bg-muted" />}
-        <h1 className="text-2xl font-semibold tracking-tight">{making ? "Make your own card" : "Start with your AI"}</h1>
-        <p className="mt-1 text-muted-foreground">{making ? "Your AI draws and animates it. You answer a few questions." : "Say what you want. The AI you already use draws and animates it in Onionskin."}</p>
+        {kit && <div className="mb-6 aspect-[16/10] overflow-hidden rounded-xl border bg-muted">{kit.img && <img src={kit.img} alt={`The ${kit.name}: its colours and type`} className="size-full object-cover object-top" />}</div>}
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1 text-muted-foreground">{making ? "Your AI draws and animates it. You answer a few questions." : kit ? "Say what you want. The AI you already use puts a copy in your files and builds with its components." : "Say what you want. The AI you already use draws and animates it in Onionskin."}</p>
         {out && <p className="mt-4 rounded-xl border bg-card p-4 text-sm">You're in an app's own browser, where signing in may not work. <a href={out} className="mt-1 flex h-11 items-center font-medium underline underline-offset-4">Open this page in my browser</a></p>}
         <ol className="mt-5 rounded-xl border bg-card px-4 sm:px-5">
           <Step n="1" title={<label htmlFor="what">{making ? "Who is it for?" : "What do you want to make?"}</label>}>
-            <Input id="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={making ? 40 : 200} autoComplete="off" placeholder={making ? "Their first name" : FIRST} className="h-11 md:text-base" />
-            {!making && <div className="mt-2 flex flex-wrap gap-2">{Object.entries(IDEAS).map(([k, v]) => <Button key={k} type="button" variant="outline" className="h-11 px-3 font-normal" onClick={() => setWhat(v)}>{k}</Button>)}</div>}
+            <Input id="what" value={what} onChange={(e) => setWhat(e.target.value)} maxLength={making ? 40 : 200} autoComplete="off" placeholder={making ? "Their first name" : first} className="h-11 md:text-base" />
+            {!making && <div className="mt-2 flex flex-wrap gap-2">{Object.entries(ideas).map(([k, v]) => <Button key={k} type="button" variant="outline" className="h-11 px-3 font-normal" onClick={() => setWhat(v)}>{k}</Button>)}</div>}
           </Step>
           <Step n="2" title="Connect your AI">
             <fieldset className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3"><legend className="sr-only">Which AI do you use?</legend>
@@ -109,7 +114,7 @@ export function Make({ s }) {
         </ol>
         <div className="mt-3 flex flex-wrap gap-x-5 text-sm [&>a]:flex [&>a]:h-11 [&>a]:items-center [&>a]:underline [&>a]:underline-offset-4">
           {here && <a href="/app" onClick={E.remix}>Edit a copy of this card yourself</a>}
-          {!making && <a href="/app">Animate it yourself in the studio</a>}
+          {!making && <a href="/app" onClick={() => kit?.id && E.kitInStudio()}>{kit ? "Open it in the studio instead" : "Animate it yourself in the studio"}</a>}
           <a href="/docs#setup">Setup for other apps</a>
         </div>
       </main>
