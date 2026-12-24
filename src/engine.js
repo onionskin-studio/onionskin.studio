@@ -822,7 +822,7 @@ export const unpublish = async (id = sceneId) => {
   const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
   error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));
 };
-const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+$/.test(location.pathname) ? location.pathname : ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone
+const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+/.exec(location.pathname)?.[0] ?? ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone, whatever a chat app left on its end (a full stop, **)
 const shareHash = opened || (sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
 sessionStorage.removeItem("remix");
 let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
