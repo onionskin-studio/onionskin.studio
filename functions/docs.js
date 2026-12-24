@@ -28,6 +28,11 @@ const page = (css) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect your agent · Onionskin MCP docs</title>
 <meta name="description" content="Add the Onionskin MCP to Claude, ChatGPT, Cursor, Codex or VS Code: every editor control as a tool, smart guides and an onion skin back after every edit, critique built in, no call limits.">
+<meta property="og:image" content="https://onionskin.studio/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Onionskin: design the motion before you build it">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 ${css}
 </head>
