@@ -26,18 +26,10 @@ export function Settings({ s }) {
         <p className="mb-6 text-sm text-muted-foreground">Signed in as {s.user?.email ?? "…"}</p>
         <div className="rounded-xl border bg-card px-5 [&>section:first-child]:border-t-0">
           <section className="border-t py-4">
-            <H><Sparkles className="mr-1.5 inline size-3.5 text-primary" aria-hidden />Animation director</H>
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-              {s.agentOn ? "On. It answers in the chat bar and runs on your own Claude account." : "Off. Turn it on to get critiques and animate by asking; it runs on your own Claude account and setup takes a couple of minutes."}
-            </p>
-            {s.agentOn
-              ? <Button variant="outline" size="sm" onClick={async () => (await E.sure("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.", { ok: "Turn off", danger: true })) && E.turnOff()}>Turn off the agent</Button>
-              : <Button size="sm" onClick={E.turnOn}><Sparkles /> Turn on the agent</Button>}
-          </section>
-
-          <section className="border-t py-4">
-            <H>Use Onionskin from Claude, ChatGPT or Cursor</H>
-            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Add this as a custom connector (MCP server) in the app's settings, then sign in when it asks. It can open, edit and render your scenes. Connect as many apps and computers as you like. An agent running on a server can connect with a device code instead: it shows you a link, you click Allow.</p>
+            <H>Use Onionskin from your own AI</H>
+            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Claude, Muse, ChatGPT, Cursor or any agent that uses MCP can open, edit and render your scenes. Connect as many apps and computers as you like.</p>
+            <Button asChild size="sm" className="mb-3"><a href="/start"><Sparkles /> Connect your AI</a></Button>
+            <p className="mb-1.5 text-xs text-muted-foreground">Or add this address yourself, as a custom connector (MCP server):</p>
             <div className="flex items-center gap-1 rounded-md border bg-muted/50 py-0.5 pl-3 pr-0.5">
               <code className="flex-1 truncate text-xs">{MCP}</code>
               <Button variant="ghost" size="icon-sm" aria-label="Copy the connector URL" onClick={() => navigator.clipboard.writeText(MCP).then(() => toast("Copied"))}><Copy /></Button>
@@ -46,6 +38,16 @@ export function Settings({ s }) {
               <h4 className="mb-1 mt-4 text-xs font-medium text-muted-foreground">Connected apps</h4>
               <Keys list={apps_} label={label} load={load} what="app" />
             </>}
+          </section>
+
+          <section className="border-t py-4">
+            <H><Sparkles className="mr-1.5 inline size-3.5 text-primary" aria-hidden />Chat inside the studio</H>
+            <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+              {s.agentOn ? "On. It answers in the chat bar and runs on your own Claude account." : "Off. Turn it on to ask for critiques and animation without leaving the studio. It runs on your own Claude account and needs a Fly.io account."}
+            </p>
+            {s.agentOn
+              ? <Button variant="outline" size="sm" onClick={async () => (await E.sure("Turn off the agent? This deletes its chat history and sign-ins; turning it on again starts fresh.", { ok: "Turn off", danger: true })) && E.turnOff()}>Turn off the agent</Button>
+              : <Button size="sm" variant="outline" onClick={E.turnOn}><Sparkles /> Turn on the agent</Button>}
           </section>
 
           <section className="border-t py-4">

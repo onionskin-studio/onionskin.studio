@@ -32,7 +32,7 @@ export default function App() {
   const s = useEngine(), [left, setLeft] = usePanel("onion:layersW", 240), [right, setRight] = usePanel("onion:inspectorW", 288);
   if (s.viewer && s.marketOpen) return <div className="h-full bg-stage"><Market s={s} /></div>; // the marketplace, browsed signed out
   if (s.viewer) return <Viewer s={s} />;
-  if (s.making) return <Make s={s} />;
+  if (s.making || s.starting) return <Make s={s} />;
   if (s.home)
     return (
       <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">

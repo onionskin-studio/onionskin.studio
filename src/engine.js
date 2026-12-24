@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen, making });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen, making, starting });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -824,6 +824,8 @@ export const unpublish = async (id = sceneId) => {
 };
 const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+/.exec(location.pathname)?.[0] ?? ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone, whatever a chat app left on its end (a full stop, **)
 const making = /^[a-z0-9]{8,24}$/.exec(new URLSearchParams(location.search).get("make") ?? "")?.[0]; // /app?make=<share slug>: making a card like that one (in the address, so it survives an email sign-in link opening in another tab or browser)
+const starting = location.pathname === "/start"; // the steps for making something with your own AI: open to anyone, and where new accounts land
+if (starting) localStorage.setItem("onion:started", "1");
 const shareHash = opened || (making ? "/s/" + making : sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
 sessionStorage.removeItem("remix");
 let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
@@ -895,15 +897,17 @@ async function listScenes() { // every page (scene), with the files and projects
 }
 async function signedIn(session) {
   const u = session?.user;
+  if (!u && starting) return;
   if (!u) return shareHash && !making ? ((viewer = true), notify()) : wantsMarket ? ((viewer = true), openMarket()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone, the marketplace is open to browse
   if (u.id === user?.id) return;
   (user = u), notify();
-  if (opened || making) return; // a share link: just the animation, until they remix it
+  if (opened || making || starting) return; // a share link: just the animation, until they remix it
   const shared = await linked;
   let list = await listScenes();
   const created = !list.length || shared;
-  if (created) onion = false; // a first look shows the picture clean, not between its neighbouring frames
+  if (created || list.length === 1) onion = false; // a first look shows the picture clean, not between its neighbouring frames
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
+  if (created && !shared && !settings && !wantsMarket && !localStorage.getItem(KIT) && !localStorage.getItem("onion:started")) return location.replace("/start"); // new here: begin with the AI they already use; the scene waits in their files (not if they came from there: they chose the studio)
   if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
   const want = new URLSearchParams(location.search).get("s") ?? mineShared, id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
   if (id) (home = false), history.replaceState(null, "", "/app?s=" + id), await pull(id), await listScenes(), loadBoard(), loadLibs();

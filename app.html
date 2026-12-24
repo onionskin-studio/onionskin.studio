@@ -7,7 +7,7 @@
 <meta name="description" content="A small animation studio with an agent that critiques your motion: timing, easing, staging and clarity.">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <script>/* signed out and not opening a share link: straight to sign-in (app.js re-checks with the server) */
-if (!location.hash.startsWith("#d=") && !location.pathname.startsWith("/s/") && !/[?&]market\b/.test(location.search) && !/[?&]code=/.test(location.search) && !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search));</script>
+if (!location.hash.startsWith("#d=") && !/^\/(s\/|start$)/.test(location.pathname) && !/[?&]market\b/.test(location.search) && !/[?&]code=/.test(location.search) && !Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k))) location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search));</script>
 </head>
 <body>
 <div id="root"></div>

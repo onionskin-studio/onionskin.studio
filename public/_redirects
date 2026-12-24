@@ -1,3 +1,4 @@
+/start /app 200
 /settings /app 200
 /s/* /app 200
 /link /-/oauth/ 200

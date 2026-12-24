@@ -6,10 +6,11 @@ const first = (d) => d.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? d; // a tool's first s
 const URL_ = "https://onionskin.studio/mcp";
 const MARK = `<svg class="mark" viewBox="-96 -96 192 192" aria-hidden="true"><circle r="96" fill="#ebe3fb"/><circle cx="-11" cy="19.1" r="74" fill="#cdbbf2"/><circle cx="-23" cy="39.8" r="50" fill="#a888e6"/><circle cx="-35" cy="60.6" r="26" fill="#7b4bd6"/></svg>`;
 const APPS = [
-  ["Claude (web and desktop)", `<p>Settings → Connectors → <b>Add custom connector</b>. Name it Onionskin, paste the URL, then <b>Connect</b> and sign in.</p>`],
+  ["Claude (web and desktop)", `<p><a href="https://claude.ai/customize/connectors?modal=add-custom-connector&amp;connectorName=Onionskin&amp;connectorUrl=${encodeURIComponent(URL_)}">Add it to Claude</a>, then <b>Connect</b> and sign in. Or by hand: Settings → Connectors → <b>Add custom connector</b>, name it Onionskin and paste the URL.</p>`],
+  ["Muse", `<p>Muse connects itself when you ask it to. <a href="/start">Pick Muse on the start page</a>, send it the message there, then open the link it shows you and click <b>Allow</b>.</p>`],
   ["Claude Code", `<pre><code>claude mcp add --transport http onionskin ${URL_}</code></pre><p>Then run <code>/mcp</code> and pick onionskin to sign in.</p>`],
-  ["ChatGPT", `<p>Settings → Apps &amp; Connectors → Advanced → turn on <b>Developer mode</b>, then <b>Create</b> a connector with the URL and sign in.</p>`],
-  ["Cursor", `<p>Add it to <code>~/.cursor/mcp.json</code> (or the project's <code>.cursor/mcp.json</code>), then sign in when Cursor asks:</p><pre><code>{ "mcpServers": { "onionskin": { "url": "${URL_}" } } }</code></pre>`],
+  ["ChatGPT", `<p>On <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, press <b>+</b>, choose <b>Add custom MCP server</b>, paste the URL and sign in. In a new chat, type <code>@</code> and pick Onionskin. Not every plan allows it.</p>`],
+  ["Cursor", `<p><a href="cursor://anysphere.cursor-deeplink/mcp/install?name=onionskin&amp;config=${encodeURIComponent(btoa(JSON.stringify({ url: URL_ })))}">Add it to Cursor</a>. Or put it in <code>~/.cursor/mcp.json</code> (or the project's <code>.cursor/mcp.json</code>), then sign in when Cursor asks:</p><pre><code>{ "mcpServers": { "onionskin": { "url": "${URL_}" } } }</code></pre>`],
   ["Codex CLI", `<pre><code>codex mcp add onionskin --url ${URL_}\ncodex mcp login onionskin</code></pre>`],
   ["VS Code", `<p>Command palette → <b>MCP: Add Server</b> → HTTP, paste the URL, and sign in when asked.</p>`],
   ["An agent on a server", `<p>No browser to sign in with? Just add the URL. On its first call the agent gets a link with a code: open it (or go to <a href="/link">onionskin.studio/link</a>), check the code and click <b>Allow</b>. The agent keeps the token in its secrets or env (e.g. <code>ONIONSKIN_TOKEN</code>), never in a file in its repo.</p>`],
