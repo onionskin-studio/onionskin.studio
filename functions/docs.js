@@ -28,10 +28,10 @@ const page = (css) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect your agent · Onionskin MCP docs</title>
 <meta name="description" content="Add the Onionskin MCP to Claude, ChatGPT, Cursor, Codex or VS Code: every editor control as a tool, smart guides and an onion skin back after every edit, critique built in, no call limits.">
-<meta property="og:image" content="https://onionskin.studio/preview.png">
+<meta property="og:image" content="https://onionskin.studio/preview.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Onionskin: design the motion before you build it">
+<meta property="og:image:alt" content="Onionskin: the motion studio for AI agents">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 ${css}
@@ -58,7 +58,7 @@ ${css}
   <p>Your agent reads the <code>guide</code> on a topic before it starts, so you don't have to explain the editor.</p>
   <dl class="tools">${TOOLS.map((t) => `<div><dt><code>${esc(t.name)}</code></dt><dd>${esc(first(t.description))}</dd></div>`).join("")}</dl>
 </main>
-<footer><div class="wrap">© 2026 onionskin.studio</div></footer>
+<footer><div class="wrap">© 2026 onionskin.studio · <a href="https://github.com/onionskin-studio/onionskin.studio">Open source (MIT)</a></div></footer>
 <script>
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }); });
 </script>

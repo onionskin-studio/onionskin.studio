@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Onionskin: design the motion before you build it</title>
-<meta name="description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit answers with what changed (smart guides for layout, an onion skin for motion), critique is built in, and there are no call limits.">
-<meta property="og:title" content="Onionskin: design the motion before you build it">
-<meta property="og:description" content="A keyframe studio for interface motion, built for agents: every control is an MCP tool, every edit answers with what changed (smart guides for layout, an onion skin for motion), critique is built in, and there are no call limits.">
+<title>Onionskin: the motion studio for AI agents</title>
+<meta name="description" content="The open source alternative to Figma Motion. A keyframe studio for interface motion where every control is an MCP tool: your agent designs it, sees every frame, critiques the timing, then exports CSS or animated SVG.">
+<meta property="og:title" content="Onionskin: the motion studio for AI agents">
+<meta property="og:description" content="The open source alternative to Figma Motion. A keyframe studio for interface motion where every control is an MCP tool: your agent designs it, sees every frame, critiques the timing, then exports CSS or animated SVG.">
 <meta property="og:url" content="https://onionskin.studio/">
-<meta property="og:image" content="https://onionskin.studio/preview.png">
+<meta property="og:image" content="https://onionskin.studio/preview.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Onionskin: design the motion before you build it">
+<meta property="og:image:alt" content="Onionskin: the motion studio for AI agents">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Onionskin", "url": "https://onionskin.studio/", "description": "A keyframe motion design studio for interfaces, built for AI agents: every control is an MCP tool, and motion exports as CSS @keyframes or animated SVG.", "applicationCategory": "DesignApplication", "operatingSystem": "Web", "image": "https://onionskin.studio/preview.png", "sameAs": ["https://github.com/onionskin-studio/onionskin.studio"], "featureList": ["MCP server for Claude, ChatGPT, Cursor, Codex and VS Code", "Keyframes, easing, motion presets and physics", "Built-in design and motion critique", "CSS @keyframes and animated SVG export", "Design systems with motion"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Onionskin", "url": "https://onionskin.studio/", "slogan": "The motion studio for AI agents", "license": "https://github.com/onionskin-studio/onionskin.studio/blob/main/LICENSE", "description": "The open source alternative to Figma Motion: a keyframe studio for interface motion where every control is an MCP tool, and motion exports as CSS @keyframes or animated SVG.", "applicationCategory": "DesignApplication", "operatingSystem": "Web", "image": "https://onionskin.studio/preview.png", "sameAs": ["https://github.com/onionskin-studio/onionskin.studio"], "featureList": ["MCP server for Claude, ChatGPT, Cursor, Codex and VS Code", "Keyframes, easing, motion presets and physics", "Built-in design and motion critique", "CSS @keyframes and animated SVG export", "Design systems with motion"]}</script>
 <link rel="preload" href="/fonts/plus-jakarta-sans-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site.css?v=27">
@@ -42,9 +42,9 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
 <main>
   <div class="wrap hero">
     <div>
-      <p class="eyebrow">Motion design, built for agents</p>
-      <h1>Design the <span class="snap">motion</span> before you build it.</h1>
-      <p class="lede">A keyframe studio for interface motion. Your agent drives every control, sees every frame, critiques it like a motion director, then builds your site with it.</p>
+      <p class="eyebrow">The open source alternative to Figma Motion</p>
+      <h1>The <span class="snap">motion</span> studio for AI agents.</h1>
+      <p class="lede">Design the motion before you build it. Your agent drives every control, sees every frame, critiques it like a motion director, then builds your site with it.</p>
       <div class="ctas">
         <a class="btn primary" href="/app" data-in-label="Your files →">Open studio</a>
         <a class="btn" href="/docs">Connect your agent</a>
@@ -192,7 +192,7 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
   </section>
 </main>
 
-<footer><div class="wrap">© 2026 onionskin.studio</div></footer>
+<footer><div class="wrap">© 2026 onionskin.studio · <a href="https://github.com/onionskin-studio/onionskin.studio">Open source (MIT)</a></div></footer>
 <script>
 // "move" starts hopping (every 5s) when the closer comes into view
 new IntersectionObserver((es, io) => es.forEach((e) => e.isIntersecting && (e.target.classList.add("go"), io.disconnect())), { threshold: 0.6 }).observe(document.querySelector(".hop"));

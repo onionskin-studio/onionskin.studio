@@ -43,7 +43,7 @@ a:hover > .mark, a:focus-visible > .mark { animation: mark-pop .55s ease-in-out;
 .fine { color: var(--mute); font-size: 14px; margin: 14px 0 0; }
 
 .hero { display: grid; grid-template-columns: 1fr 1.1fr; gap: 56px; align-items: center; padding-block: 64px 120px; text-align: center; }
-.eyebrow { margin: 0 0 16px; color: var(--mute); font-size: 13px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
+.eyebrow { text-wrap: balance; margin: 0 0 16px; color: var(--mute); font-size: 13px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; }
 .hero h1 { font-weight: 700; font-size: clamp(36px, 5.2vw, 60px); line-height: 1.06; letter-spacing: -.035em; margin: 0 0 18px; text-wrap: balance; }
 /* "motion" snaps in: it slides in from its side (--d: 1 from the left, -1 from the right, set by the page) with its baseline leading,
    so the top lags behind, then wobbles and settles; every 5s it pulls back and snaps home again */

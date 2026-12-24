@@ -1,6 +1,6 @@
 # Onionskin
 
-> A keyframe motion design studio for interfaces, built for AI agents. It runs in the browser, and every control in the editor is also a tool in its MCP server, so an agent can design, animate, check and export motion itself.
+> The motion studio for AI agents, and the open source (MIT) alternative to Figma Motion. A keyframe studio for interface motion that runs in the browser; every control in the editor is also a tool in its MCP server, so an agent can design, animate, check and export motion itself.
 
 - MCP server: https://onionskin.studio/mcp (Streamable HTTP, OAuth sign-in; an agent with no browser gets a device code)
 - Works with: Claude, Claude Code, ChatGPT, Cursor, Codex CLI, VS Code and other MCP clients
@@ -19,4 +19,4 @@
 
 - [Home](https://onionskin.studio/): what it does, with live examples
 - [Docs](https://onionskin.studio/docs): setup for each app, example prompts, and every tool
-- [Source code](https://github.com/onionskin-studio/onionskin.studio)
+- [Source code](https://github.com/onionskin-studio/onionskin.studio): MIT license
