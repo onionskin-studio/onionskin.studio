@@ -13,7 +13,14 @@
   <div class="card">
     <a class="brand" href="/"><svg class="mark" viewBox="-96 -96 192 192" aria-hidden="true"><circle r="96" fill="#ebe3fb"/><circle cx="-11" cy="19.1" r="74" fill="#cdbbf2"/><circle cx="-23" cy="39.8" r="50" fill="#a888e6"/><circle cx="-35" cy="60.6" r="26" fill="#7b4bd6"/></svg>onionskin<span>.studio</span></a>
     <h1>Sign in or sign up</h1>
-    <p>New here? Use either option and your account is created for you.</p>
+    <p id="intro">New here? Use either option and your account is created for you.</p>
+    <div id="inapp" hidden>
+      <a class="btn primary" id="out">Open in my browser</a>
+      <button class="btn" id="copy" type="button" style="margin-top: 10px">Copy the link</button>
+      <p id="copied" role="status" style="font-size: 14px; color: var(--mute); margin: 14px 0">Nothing happened? Tap this app's ••• menu and choose to open the page in your browser, or copy the link and paste it there.</p>
+      <button class="btn" id="anyway" type="button">Sign in here anyway</button>
+    </div>
+    <div id="signin">
     <button id="google" class="btn primary" type="button">
       <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#fff" d="M44.5 20H24v8.5h11.8C34.7 33.9 30.1 37 24 37c-7.2 0-13-5.8-13-13s5.8-13 13-13c3.1 0 5.9 1.1 8.1 2.9l6.4-6.4C34.6 4.1 29.6 2 24 2 11.8 2 2 11.8 2 24s9.8 22 22 22c11 0 21-8 21-22 0-1.3-.2-2.7-.5-4z"/></svg>
       Continue with Google
@@ -24,12 +31,14 @@
       <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
       <button class="btn" id="send">Email me a sign-in link</button>
     </form>
+    </div>
     <p class="sent" id="sent" style="margin-top: 12px" role="status" hidden></p>
     <a class="back" href="/">← Back to onionskin.studio</a>
   </div>
 </main>
 <script type="module">
 import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
+import { outside } from "/src/inapp.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 const n = new URLSearchParams(location.search).get("next") ?? "";
@@ -41,6 +50,12 @@ const back = to.href;
 if ((await sb.auth.getSession()).data.session) location.replace(back);
 const $ = (s) => document.querySelector(s), sent = $("#sent");
 const say = (msg) => ((sent.textContent = msg), (sent.hidden = false));
+const page = "/login?next=" + encodeURIComponent(to.pathname + to.search), out = outside(page); // inside another app: the way out comes first
+if (out) {
+  ($("#inapp").hidden = false), ($("#signin").hidden = true), ($("#intro").textContent = "This app's built-in browser can't finish signing you in. Open this page in your phone's own browser instead."), ($("#out").href = out);
+  $("#copy").onclick = () => navigator.clipboard.writeText(location.origin + page).then(() => ($("#copied").textContent = "Copied. Paste it in Safari or Chrome."), () => ($("#copied").textContent = "Couldn't copy. Use this app's ••• menu to open the page in your browser."));
+  $("#anyway").onclick = () => (($("#inapp").hidden = true), ($("#signin").hidden = false));
+}
 if (stuck) say("That sign-in didn't finish: the link was opened in a different browser, or it had expired. Sign in here and you'll carry on where you left off.");
 $("#google").onclick = async (e) => {
   const btn = e.currentTarget;

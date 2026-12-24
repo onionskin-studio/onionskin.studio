@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import * as E from "@/engine";
+import { outside } from "@/inapp";
 
 // A share link: only the artwork, filling the screen on its own background colour. It starts by itself (a play button if the visitor prefers reduced motion); a tap anywhere pauses or plays.
 // The way into the studio appears once it has played through.
@@ -9,6 +10,8 @@ export function Viewer({ s }) {
   const box = useRef(null), ref = useRef(null), { doc, link, playing } = s;
   const ended = !doc.loop && s.T >= doc.duration, ready = link && !link.gone, bg = ready ? doc.bg : "";
   const make = "/app?make=" + location.pathname.match(/^\/s\/([a-z0-9]+)/)?.[1];
+  // signing up from inside an app: in the phone's own browser, or on our sign-in page here (it says what to do) if the app won't let go
+  const signup = (next) => { const to = "/login?next=" + encodeURIComponent(next), out = outside(to); return out ? { href: out, onClick: () => setTimeout(() => document.hidden || location.assign(to), 1500) } : { href: to }; };
   useEffect(() => {
     E.attachBoard(box.current), E.attach(ref.current);
     const ro = new ResizeObserver(E.fit); // first layout, a phone turned on its side, the browser's bars sliding away
@@ -32,8 +35,8 @@ export function Viewer({ s }) {
           <div className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex animate-in justify-center gap-2 px-6 fade-in landscape:justify-end slide-in-from-bottom-2 duration-500 *:pointer-events-auto *:flex *:h-11 *:items-center *:gap-2 *:rounded-full *:bg-white/90 *:px-4 *:text-sm *:font-medium *:text-neutral-900 *:shadow-[0_2px_16px_rgb(0_0_0/0.2)] *:outline-none *:ring-primary *:hover:bg-white *:focus-visible:ring-4">
             {ended && <button type="button" onClick={E.play}><RotateCcw className="size-4" /> Play again</button>}
             {link.mine ? <a href={"/app?s=" + link.mine}><img src="/mark.svg" alt="" className="size-5" /> Open in the studio</a>
-              : E.cardKind(link.name) ? <a href={s.user ? make : "/login?next=" + encodeURIComponent(make)}><img src="/mark.svg" alt="" className="size-5" /> Make your own card</a>
-              : <a href={s.user ? "/app" : "/login?next=%2Fapp"} onClick={E.remix}><img src="/mark.svg" alt="" className="size-5" /> {s.user ? "Remix this" : "Sign up to remix this"}</a>}
+              : E.cardKind(link.name) ? <a {...(s.user ? { href: make } : signup(make))}><img src="/mark.svg" alt="" className="size-5" /> Make your own card</a>
+              : <a {...(s.user || !outside("/") ? { href: s.user ? "/app" : "/login?next=%2Fapp", onClick: E.remix } : signup(location.pathname))}><img src="/mark.svg" alt="" className="size-5" /> {s.user ? "Remix this" : "Sign up to remix this"}</a>}
           </div>
         )}
       </>}
