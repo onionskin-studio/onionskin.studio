@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen, making });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -823,7 +823,8 @@ export const unpublish = async (id = sceneId) => {
   error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));
 };
 const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+/.exec(location.pathname)?.[0] ?? ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone, whatever a chat app left on its end (a full stop, **)
-const shareHash = opened || (sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
+const making = /^[a-z0-9]{8,24}$/.exec(new URLSearchParams(location.search).get("make") ?? "")?.[0]; // /app?make=<share slug>: making a card like that one (in the address, so it survives an email sign-in link opening in another tab or browser)
+const shareHash = opened || (making ? "/s/" + making : sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
 sessionStorage.removeItem("remix");
 let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
 async function fromLink() {
@@ -831,7 +832,7 @@ async function fromLink() {
   if (slug) {
     const { data, error } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
     if (!d) return (doc = { ...demo(), layers: [] }), (link = { gone: error ? "Couldn't open this animation. Check your connection and try again." : "This animation isn't shared anymore." }), rebuild(), opened || toast(link.gone), false;
-    if (r.id && !opened) return (mineShared = r.id), false;
+    if (r.id && !opened && !making) return (mineShared = r.id), false;
     snap(), (doc = d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
     return true;
   }
@@ -894,13 +895,14 @@ async function listScenes() { // every page (scene), with the files and projects
 }
 async function signedIn(session) {
   const u = session?.user;
-  if (!u) return shareHash ? ((viewer = true), notify()) : wantsMarket ? ((viewer = true), openMarket()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone, the marketplace is open to browse
+  if (!u) return shareHash && !making ? ((viewer = true), notify()) : wantsMarket ? ((viewer = true), openMarket()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone, the marketplace is open to browse
   if (u.id === user?.id) return;
   (user = u), notify();
-  if (opened) return; // a share link: just the animation, until they remix it
+  if (opened || making) return; // a share link: just the animation, until they remix it
   const shared = await linked;
   let list = await listScenes();
   const created = !list.length || shared;
+  if (created) onion = false; // a first look shows the picture clean, not between its neighbouring frames
   if (created) await sb.from("scenes").insert({ name: shared ? "Shared animation" : "My first scene", doc }), (list = await listScenes()); // a share link opened signed in becomes a scene of yours
   if (settings) return listScenes(), subscribe_(), loadBar(); // /settings: the studio waits until they go back
   const want = new URLSearchParams(location.search).get("s") ?? mineShared, id = created || shared ? list[0].id : list.find((r) => r.id === want)?.id;
@@ -913,6 +915,7 @@ async function signedIn(session) {
 }
 const subscribe_ = () => (channel ??= sb.channel("scenes").on("postgres_changes", { event: "*", schema: "public", table: "scenes", filter: `user_id=eq.${user.id}` }, sync).subscribe());
 sb.auth.onAuthStateChange((e, s) => e === "SIGNED_OUT" ? location.replace("/") : setTimeout(() => signedIn(s)));
+export const cardKind = (name) => { const m = /christmas|birthday|anniversary|new year|valentine/i.exec(name ?? ""); return m && m[0] + " card"; }; // a shared scene that's a greeting card, by its name
 export const remix = () => sessionStorage.setItem("remix", shareHash);
 export const signOut = () => sb.auth.signOut();
 export const openScene = async (id) => {

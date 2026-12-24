@@ -24,7 +24,7 @@
       <input id="email" type="email" required placeholder="you@example.com" autocomplete="email">
       <button class="btn" id="send">Email me a sign-in link</button>
     </form>
-    <p class="sent" id="sent" role="status" hidden></p>
+    <p class="sent" id="sent" style="margin-top: 12px" role="status" hidden></p>
     <a class="back" href="/">← Back to onionskin.studio</a>
   </div>
 </main>
@@ -33,11 +33,15 @@ import { SUPABASE_URL, SUPABASE_KEY } from "/core.js?v=5";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm";
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
 const n = new URLSearchParams(location.search).get("next") ?? "";
-const next = /^\/(?![/\\])/.test(n) ? n : "/app"; // only our own pages
-const back = location.origin + next;
-if ((await sb.auth.getSession()).data.session) location.replace(next);
+let to = new URL(/^\/(?![/\\])/.test(n) ? n : "/app", location.origin);
+if (to.origin !== location.origin) to = new URL("/app", location.origin); // only our own pages
+const stuck = to.searchParams.has("code") || to.searchParams.has("error");
+for (const k of ["code", "error", "error_code", "error_description"]) to.searchParams.delete(k); // left by a sign-in that couldn't finish
+const back = to.href;
+if ((await sb.auth.getSession()).data.session) location.replace(back);
 const $ = (s) => document.querySelector(s), sent = $("#sent");
 const say = (msg) => ((sent.textContent = msg), (sent.hidden = false));
+if (stuck) say("That sign-in didn't finish: the link was opened in a different browser, or it had expired. Sign in here and you'll carry on where you left off.");
 $("#google").onclick = async (e) => {
   const btn = e.currentTarget;
   btn.disabled = true;

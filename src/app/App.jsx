@@ -11,6 +11,7 @@ import { Settings } from "./Settings";
 import { Catalog } from "./Catalog";
 import { Market } from "./Market";
 import { Viewer } from "./Viewer";
+import { Make } from "./Make";
 
 // A side panel's width, dragged at its inner edge (or nudged with the arrow keys) and remembered.
 function usePanel(key, def) {
@@ -31,6 +32,7 @@ export default function App() {
   const s = useEngine(), [left, setLeft] = usePanel("onion:layersW", 240), [right, setRight] = usePanel("onion:inspectorW", 288);
   if (s.viewer && s.marketOpen) return <div className="h-full bg-stage"><Market s={s} /></div>; // the marketplace, browsed signed out
   if (s.viewer) return <Viewer s={s} />;
+  if (s.making) return <Make s={s} />;
   if (s.home)
     return (
       <div className="grid h-full grid-rows-[auto_minmax(0,1fr)]">
