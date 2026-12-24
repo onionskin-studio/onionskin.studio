@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "studio.onionskin/onionskin",
+  "title": "Onionskin",
+  "description": "The motion studio for AI agents. The open source alternative to Figma Motion.",
+  "version": "1.0.0",
+  "websiteUrl": "https://onionskin.studio",
+  "repository": { "url": "https://github.com/onionskin-studio/onionskin.studio", "source": "github" },
+  "icons": [{ "src": "https://onionskin.studio/mark.svg", "mimeType": "image/svg+xml", "sizes": ["any"] }],
+  "remotes": [{ "type": "streamable-http", "url": "https://onionskin.studio/mcp" }]
+}
