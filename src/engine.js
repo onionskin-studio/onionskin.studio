@@ -21,7 +21,7 @@ const cur = () => doc.layers.find((L) => L.id === sel);
 let more = []; // the other selected layers (Shift-click), besides sel
 const selected = () => [sel, ...more].map((id) => doc.layers.find((L) => L.id === id)).filter(Boolean);
 const within = (L, id, D = doc) => { for (let p = L, n = 0; p && n < 20; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
-export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, shareHash, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen });
+export const S = () => ({ doc, sel, selKey, T, playing, pe, pen, brush: !!brush, onion, cur: cur(), editing: !!editing(), canUndo: past.length > 0, canRedo: future.length > 0, ref: !!refImg, user, scenes, sceneId, agentOn, viewer, link, played, viewH: viewH(), home, thumbs, settings, files, projects, project, zoom, pan, pages, board, more, libs, catalog, market, marketOpen });
 
 // ---- drawing ----
 const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]; const T = layoutText(doc, L); return [Math.max(T.w, 10), Math.max(T.h, 10)]; };
@@ -47,7 +47,7 @@ function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the l
   return p;
 }
 // A scrolling frame (ch: its page's height) shows the whole page while you edit it, the screen (through its Scroll camera) while it plays and in exports
-export const pageView = () => !playing && doc.ch > doc.h;
+export const pageView = () => !playing && !viewer && doc.ch > doc.h;
 export const viewH = () => (pageView() ? doc.ch : doc.h);
 const ED = () => (pageView() ? { ...doc, flat: true } : doc);
 function draw(g, t, s = 1, ghost) {
@@ -109,7 +109,8 @@ export function setZoom(z, at) { // at: [x, y] on screen to zoom about (else the
   setView(nz, pan.map((p, i) => m[i] - o[i] - (nz * (m[i] - o[i] - p)) / zoom));
 }
 export const panBy = (dx, dy) => ((pan = [pan[0] - dx, pan[1] - dy]), notify());
-function fitBox(x0, y0, x1, y1) { const box = boardEl?.getBoundingClientRect(); if (!box) return; const z = Math.min((box.width - 64) / (x1 - x0), (box.height - 64) / (y1 - y0), 2); setView(z, [(box.width - (x1 - x0) * z) / 2 - x0 * z, (box.height - (y1 - y0) * z) / 2 - y0 * z]); }
+// (a shared animation fills the screen)
+function fitBox(x0, y0, x1, y1) { const box = boardEl?.getBoundingClientRect(); if (!box) return; const m = viewer ? 0 : 64, z = Math.min((box.width - m) / (x1 - x0), (box.height - m) / (y1 - y0), viewer ? 16 : 2); setView(z, [(box.width - (x1 - x0) * z) / 2 - x0 * z, (box.height - (y1 - y0) * z) / 2 - y0 * z]); }
 export const fit = () => { const r = scenes.find((x) => x.id === sceneId) ?? { bx: 0, by: 0 }; fitBox(r.bx, r.by, r.bx + doc.w, r.by + viewH()); }; // the frame you're editing
 // Play brings the frame back when it's mostly out of view (panned away), not when you've zoomed in on a detail of it (it fills the view);
 // a scrolling frame is refitted (it shrinks from its whole page to its screen)
@@ -146,7 +147,7 @@ function paint() {
   K = doc.w / (cv.getBoundingClientRect().width || doc.w);
   draw(g, T, RES);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
-  if (onion && !playing) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), RES, 0.18);
+  if (onion && !playing && !viewer) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), RES, 0.18);
   if (pageView()) screenBox();
   if (pen) return drawPen();
   if (brush) return drawBrush();
@@ -655,14 +656,14 @@ export function delKey() {
   (selKey = null), changed();
 }
 // ---- playback ----
-let raf = 0, last = 0;
+let raf = 0, last = 0, played = false; // played: through to the end, at least once
 function play() {
   if (playing) return pause();
   if (!doc.loop && T >= doc.duration) T = 0;
   (playing = true), fitIfLost(), (last = performance.now()), notify();
   const step = (now) => {
     T += (now - last) / 1000, (last = now);
-    if (T >= doc.duration) doc.loop ? (T %= doc.duration) : ((T = doc.duration), pause());
+    if (T >= doc.duration) (played = true), doc.loop ? (T %= doc.duration) : ((T = doc.duration), pause());
     paint(), notify();
     if (playing) raf = requestAnimationFrame(step);
   };
@@ -677,6 +678,7 @@ addEventListener("keydown", (e) => {
   const el = e.composedPath()[0]; // the real target, even inside the chat bar's shadow DOM
   if (home || el.getRootNode?.() !== document || el.isContentEditable || el.closest?.("input, select, textarea")) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+  if (viewer) return void (e.key === " " && !el.closest?.("button, a") && link && !link.gone && (e.preventDefault(), play()));
   if (pen && (e.key === "Enter" || e.key === "Escape")) return e.preventDefault(), penDone(false);
   if (pen && (e.key === "Delete" || e.key === "Backspace")) return e.preventDefault(), pen.pts.pop(), paint();
   if (mod && e.code === "KeyG") e.preventDefault(), e.shiftKey ? ungroup() : group();
@@ -820,16 +822,17 @@ export const unpublish = async (id = sceneId) => {
   const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
   error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));
 };
-const shareHash = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+$/.test(location.pathname) ? location.pathname : sessionStorage.getItem("remix") ?? ""; // a share link (/s/<id>, or an old #d= snapshot), or one being remixed after signing up
+const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+$/.test(location.pathname) ? location.pathname : ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone
+const shareHash = opened || (sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
 sessionStorage.removeItem("remix");
-let mineShared = null; // your own /s/ link: opens the scene itself
+let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
 async function fromLink() {
   const slug = /^\/s\/([a-z0-9]+)$/.exec(shareHash)?.[1];
   if (slug) {
-    const { data } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
-    if (!d) return (doc = { ...demo(), layers: [] }), rebuild(), toast("This animation isn't shared anymore"), false;
-    if (r.id) return (mineShared = r.id), false;
-    snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild(), requestAnimationFrame(fit); // framed for the animation, not the placeholder it replaced
+    const { data, error } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
+    if (!d) return (doc = { ...demo(), layers: [] }), (link = { gone: error ? "Couldn't open this animation. Check your connection and try again." : "This animation isn't shared anymore." }), rebuild(), opened || toast(link.gone), false;
+    if (r.id && !opened) return (mineShared = r.id), false;
+    snap(), (doc = d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
     return true;
   }
   const m = /#d=([\w-]+)/.exec(shareHash);
@@ -838,15 +841,15 @@ async function fromLink() {
     const bin = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const d = clean(JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()));
     if (!d) throw 0;
-    snap(), (doc = d), (sel = selKey = null), (T = 0), rebuild(), toast("Opened a shared animation");
+    snap(), (doc = d), (sel = selKey = null), (T = 0), (link = {}), rebuild(), fit();
     return true;
-  } catch { toast("That share link is broken"); return false; }
+  } catch { (link = { gone: "That share link is broken." }), notify(), opened || toast(link.gone); return false; }
   finally { if (location.hash) history.replaceState(null, "", location.pathname); }
 }
 
 // ---- accounts and saved scenes (Supabase), and the agent (anymcp.chat, whose tools are our /mcp) ----
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: "pkce" } });
-let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = null, viewer = false; // agentOn: null until we know (so the "turn it on" card doesn't flash)
+let user = null, sceneId = null, savedJSON = "", cloudTimer = 0, channel = null, scenes = [], files = [], projects = [], pages = [], project = new URLSearchParams(location.search).get("p"), agentOn = null, viewer = !!opened; // agentOn: null until we know (so the "turn it on" card doesn't flash)
 let settings = location.pathname === "/settings", home = settings || (!/[?&]s=/.test(location.search) && !shareHash), thumbs = {}; // /app is your scenes, /app?s=<id> one of them in the studio
 let mainsJSON = "", ours = []; // ours: our last saves, in their saved form
 async function cloudSave() { // the user's edit: saved, and the agent's critique rounds start over
@@ -894,6 +897,7 @@ async function signedIn(session) {
   if (!u) return shareHash ? ((viewer = true), notify()) : wantsMarket ? ((viewer = true), openMarket()) : location.replace("/login?next=" + encodeURIComponent(location.pathname + location.search)); // the studio is for members; share links play for anyone, the marketplace is open to browse
   if (u.id === user?.id) return;
   (user = u), notify();
+  if (opened) return; // a share link: just the animation, until they remix it
   const shared = await linked;
   let list = await listScenes();
   const created = !list.length || shared;

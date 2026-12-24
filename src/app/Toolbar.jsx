@@ -53,9 +53,7 @@ export function Toolbar({ s }) {
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      {s.viewer ? (
-        <Button asChild size="sm" className="ml-auto"><a href="/login?next=%2Fapp" onClick={E.remix}>Sign up to remix this</a></Button>
-      ) : s.home ? (
+      {s.home ? (
         <div className="ml-auto flex">{me}</div>
       ) : (
         <>
