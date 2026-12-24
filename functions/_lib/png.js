@@ -1,0 +1,18 @@
+// An SVG as PNG bytes or pixels (resvg): the agent's pictures and a share link's preview image.
+import { Resvg, initWasm } from "./resvg.mjs";
+import wasm from "./resvg.wasm";
+import font from "./inter700.bin";
+
+let ready;
+export async function png(svg) {
+  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
+  const r = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(font)], defaultFontFamily: "Inter", loadSystemFonts: false } }), img = r.render(), out = img.asPng();
+  img.free?.(), r.free?.();
+  return out;
+}
+export async function rgba(svg) { // the same renderer, for its pixels
+  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
+  const r = new Resvg(svg), img = r.render(), out = { px: img.pixels, w: img.width, h: img.height };
+  img.free?.(), r.free?.();
+  return out;
+}

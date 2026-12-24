@@ -8,27 +8,11 @@ import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate, reach } from "../physics.js";
 import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
-import { Resvg, initWasm } from "./_lib/resvg.mjs";
+import { png, rgba } from "./_lib/png.js";
 import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
 import { onionSkin, ONION_SCHEMA } from "./_lib/onion.js";
 import { imageSize, tracePixels } from "./_lib/pixels.js";
-import wasm from "./_lib/resvg.wasm";
-import font from "./_lib/inter700.bin";
 
-// ---- rendering: the scene as SVG, then PNG ----
-let ready;
-async function png(svg) {
-  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
-  const r = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(font)], defaultFontFamily: "Inter", loadSystemFonts: false } }), img = r.render(), out = img.asPng();
-  img.free?.(), r.free?.();
-  return out;
-}
-async function rgba(svg) { // the same renderer, for its pixels (trace_pixels)
-  await (ready ??= initWasm(wasm).catch((e) => ((ready = null), Promise.reject(e))));
-  const r = new Resvg(svg), img = r.render(), out = { px: img.pixels, w: img.width, h: img.height };
-  img.free?.(), r.free?.();
-  return out;
-}
 // Colour wheel: a hex colour's saturation, and the same colour with its hue turned (lightness and saturation kept).
 const hsl = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, c = mx - mn, s = c ? c / (1 - Math.abs(2 * l - 1)) : 0;
   const hu = !c ? 0 : mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4; return [hu * 60, s, l]; };
