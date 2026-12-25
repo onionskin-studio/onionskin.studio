@@ -1,7 +1,7 @@
 // /og/<share slug>.png: a published scene's preview picture, 1200×630 on its own background colour: at its poster moment, else where it rests (as in embeds), or halfway if that's empty.
 import { clean, expand, frameSvg, SUPABASE_URL, SUPABASE_KEY } from "../../core.js";
 import { loadFonts } from "../../fonts.js";
-import { png, rgba } from "../_lib/png.js";
+import { cell, png, rgba } from "../_lib/png.js";
 
 const W = 1200, H = 630, PAD = 36;
 
@@ -25,6 +25,6 @@ export async function onRequestGet({ request, env, params }) {
   }
   const [x0, y0, x1, y1] = b ?? [0, 0, doc.w, doc.h], full = x1 - x0 > doc.w * 0.98 && y1 - y0 > doc.h * 0.98; // a picture that fills its frame goes to the edge
   const k = Math.min((W - (full ? 0 : 2 * PAD)) / (x1 - x0), (H - (full ? 0 : 2 * PAD)) / (y1 - y0));
-  const out = await png(svg(W, H, `0 0 ${W} ${H}`, `<rect width="${W}" height="${H}" fill="${doc.bg}"/><svg x="${W / 2 - (k * (x0 + x1)) / 2}" y="${H / 2 - (k * (y0 + y1)) / 2}" width="${k * doc.w}" height="${k * doc.h}" viewBox="0 0 ${doc.w} ${doc.h}">${art}</svg>`));
+  const out = await png(svg(W, H, `0 0 ${W} ${H}`, `<rect width="${W}" height="${H}" fill="${doc.bg}"/>${cell(W / 2 - (k * (x0 + x1)) / 2, H / 2 - (k * (y0 + y1)) / 2, k * doc.w, k * doc.h, `0 0 ${doc.w} ${doc.h}`, art)}`));
   return new Response(out, { headers: { "content-type": "image/png", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" } });
 }

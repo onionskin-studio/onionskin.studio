@@ -8,7 +8,7 @@ import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
 import { SIMS, simulate, reach } from "../physics.js";
 import { signedUrl } from "./_lib/sign.js";
 import { loadFonts, fontIssues, parseFont, FAMILIES, ALIGNS } from "../fonts.js";
-import { png, rgba } from "./_lib/png.js";
+import { cell, png, rgba } from "./_lib/png.js";
 import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
 import { onionSkin, ONION_SCHEMA } from "./_lib/onion.js";
 import { imageSize, tracePixels } from "./_lib/pixels.js";
@@ -41,7 +41,7 @@ async function filmstrip(doc, times, cellW, crop) { // crop: [x0, y0, x1, y1], t
   times.forEach((t, i) => {
     const x = (i % cols) * (cellW + gap), y = Math.floor(i / cols) * (ch + lab + gap);
     body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${i + 1} · t=${t.toFixed(2)}s</text>`;
-    body += `<svg x="${x}" y="${y + lab}" width="${cellW}" height="${ch}" viewBox="${vx} ${vy} ${vw} ${vh}">${crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>${frameSvg(doc, t, false)}` : frameSvg(doc, t)}</svg>`; // cropped, the background covers just the crop: resvg traps ("unreachable") on a zoomed-in full-frame rect under a translucent layer
+    body += cell(x, y + lab, cellW, ch, `${vx} ${vy} ${vw} ${vh}`, crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>${frameSvg(doc, t, false)}` : frameSvg(doc, t)); // cropped, the background covers just the crop: resvg traps ("unreachable") on a zoomed-in full-frame rect under a translucent layer
   });
   const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
@@ -265,8 +265,13 @@ const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so 
 export const TOOLS = [
   { name: "guide", description: "Read the manual on a topic before working on it (once per conversation is enough).", inputSchema: obj({ topic: { type: "string", description: `${Object.keys(GUIDE).join(", ")}; any other word lists the topics, including ones added since this chat began` } }, ["topic"]), annotations: RO,
     run: async (a) => text(GUIDE[a.topic] ?? `Topics: ${Object.keys(GUIDE).join(", ")}`) },
-  { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first: each is a frame on a page of a file (files can sit in projects), at bx/by on the page's board, with when it was opened and last edited.", inputSchema: obj({}), annotations: RO,
-    run: async (a, { env, uid }) => text(await db(env, `scenes?user_id=eq.${uid}&order=opened_at.desc&select=id,name,opened_at,updated_at,bx,by,page:pages(id,name),file:files(id,name,project:projects(name))`)) },
+  { name: "list_scenes", description: "The user's scenes, last opened (the one on screen) first: each is a frame on a page of a file (files can sit in projects), at bx/by on the page's board, with when it was opened and last edited. Answers with the latest 20; search finds older ones.", inputSchema: obj({ search: { type: "string", description: "only scenes whose own, page, file or project name (or id) contains this" }, limit: { type: "integer", minimum: 1, maximum: 100, description: "default 20" } }), annotations: RO,
+    run: async (a, { env, uid }) => {
+      const q = String(a.search ?? "").trim().toLowerCase(), max = clamp(Math.round(+a.limit || 20), 1, 100);
+      const all = (await db(env, `scenes?user_id=eq.${uid}&order=opened_at.desc&select=id,name,opened_at,updated_at,bx,by,page:pages(id,name),file:files(id,name,project:projects(name))`))
+        .filter((s) => [s.id, s.name, s.page?.id, s.page?.name, s.file?.id, s.file?.name, s.file?.project?.name].some((v) => String(v ?? "").toLowerCase().includes(q)));
+      return [...text(all.slice(0, max)), ...(all.length > max ? text(`The latest ${max} of ${all.length}${q ? " that match" : ""}: use search (a name or id) or limit for others.`) : [])];
+    } },
   { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
     run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
