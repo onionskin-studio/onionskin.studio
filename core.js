@@ -285,7 +285,10 @@ export function order(doc, t) {
 // The layer's box in its own coordinates [x0, y0, x1, y1]; a path's from its points (near enough for handles and gradients).
 export function box(L, t, w = L.w, h = L.h) {
   if (L.type !== "path") return [-w / 2, -h / 2, w / 2, h / 2];
-  const n = (at(L, "d", t).match(NUM) ?? []).map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2);
+  let d = at(L, "d", t);
+  // relative, H/V and arc commands aren't x,y pairs: read those as absolute points
+  if (/[a-y]|[HVA]/.test(d.replace(/e[-+]?\d/g, ""))) d = fromCmds(toCmds(d));
+  const n = (d.match(NUM) ?? []).map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2);
   return xs.length && ys.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-1, -1, 1, 1];
 }
 // Gradient geometry in the box's 0-1 units (SVG objectBoundingBox): linear from fill to fill2 along angle (90 = top to bottom); radial from a highlight at gx/gy.
