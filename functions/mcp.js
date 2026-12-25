@@ -12,6 +12,7 @@ import { cell, png, rgba } from "./_lib/png.js";
 import { guidesFor, checkLayout, snapMoves, GUIDE_SCHEMA } from "./_lib/guides.js";
 import { onionSkin, ONION_SCHEMA } from "./_lib/onion.js";
 import { imageSize, tracePixels } from "./_lib/pixels.js";
+import { fromSvg, fromDoc } from "./_lib/import.js";
 
 // Colour wheel: a hex colour's saturation, and the same colour with its hue turned (lightness and saturation kept).
 const hsl = (h) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, c = mx - mn, s = c ? c / (1 - Math.abs(2 * l - 1)) : 0;
@@ -127,6 +128,20 @@ const shape = (p) => {
   if (!Array.isArray(pts) || pts.length < 2 || !pts.every((q) => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error("points: at least two [x, y] pairs, relative to the layer's x/y");
   return { ...rest, d: pts.map(([x, y], i) => `${i ? "L" : "M"} ${f(x)} ${f(y)}`).join(" ") + (closed || sides ? " Z" : "") };
 };
+// import_design, from the tool or from its upload link (functions/import.js): body is an SVG, or a scene as JSON. One save, so one undo step.
+export const MAX_IMPORT = 3e6;
+export async function importDesign(env, uid, a, body) {
+  ASSETS = env.ASSETS;
+  if (body.length > MAX_IMPORT) throw new Error("That's over 3 MB: shrink the pictures in it, or import it in parts");
+  const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
+  if (a.replace) d.layers = [];
+  let src = null;
+  if (/^\s*[{[]/.test(body)) try { src = JSON.parse(body); } catch (e) { throw new Error(`That JSON can't be read: ${e.message}`); }
+  const { layers, notes } = src ? fromDoc(Array.isArray(src) ? { layers: src } : src, d, shape) : await fromSvg(body, d, a, getFont);
+  d.layers.push(...layers);
+  const out = await save(env, row, d), top = layers.filter((L) => !layers.some((P) => P.id === L.parent)), tell = (L) => `${L.id} (${L.type}${L.name !== L.id && L.name !== L.type ? `: ${L.name}` : ""})`;
+  return { scene: row.id, canvas: `${out.w}×${out.h}`, added: layers.length, total: out.layers.length, top: top.slice(0, 60).map(tell), ...(top.length > 60 && { more: top.length - 60 }), ...(notes.length && { changed: notes }), next: "Everything is ordinary layers now: get_scene lists them, undo takes the whole import back." };
+}
 async function editOne(d, a) { // one edit_layer edit, applied to the doc
   const L = findLayer(d, a.layer);
   a = { ...a, props: shape(a.props ?? {}) };
@@ -419,6 +434,21 @@ export const TOOLS = [
       const out = await save(env, row, d);
       return brief(row, out, { added: out.layers.slice(-a.layers.length).map((L) => L.id) });
     } },
+  { name: "import_design", description: "Bring in a whole design in one step, as ordinary editable layers: an SVG (a logo, an icon, an export from Figma or Illustrator) or a scene as JSON. Use it instead of redrawing a picture you have as SVG, or for more than a few dozen layers. svg: the markup; or url: an https link to an .svg or .json; or doc: {layers: [...]} in get_scene's format, keys (motion) included. Big file, and you can run commands? Call it with none of these: it answers with an upload link to send the file to, so it never passes through you. It answers with what it added and anything that had to change; undo takes it all back.",
+    inputSchema: obj({ scene: SCENE, svg: { type: "string" }, url: { type: "string" }, doc: { type: "object", description: "{layers, and for a blank scene w, h, bg, duration, loop, colors}. All of it is checked first: with a mistake nothing is imported and you get the list" }, x: { type: "number", description: "SVG: its centre on the canvas (default the middle)" }, y: { type: "number" }, w: { type: "number", minimum: 1, description: "SVG: its width in px (default its own size, shrunk to fit). In a blank scene the canvas takes the SVG's size instead" }, name: { type: "string", description: "SVG: a name for it" }, replace: { type: "boolean", description: "clear the scene's layers first (undo brings them back)" } }),
+    run: async ({ svg, url, doc, ...a }, { env, uid, origin }) => {
+      if ([svg, url, doc].filter(Boolean).length > 1) throw new Error("Pass one of svg, url or doc");
+      if (url) {
+        if (!/^https:\/\//.test(url)) throw new Error("url: an https link");
+        const r = await fetch(url).catch(() => null);
+        if (!r?.ok) throw new Error(`That link didn't answer (${r?.status ?? "unreachable"})`);
+        if (+r.headers.get("content-length") > MAX_IMPORT) throw new Error("That's over 3 MB: shrink the pictures in it, or import it in parts");
+        svg = await r.text();
+      }
+      if (svg || doc) return text(await importDesign(env, uid, a, svg ?? JSON.stringify(doc)));
+      const row = await load(env, uid, a.scene), link = await signedUrl(env.SUPABASE_SECRET_KEY, origin, "/import", { ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])), scene: row.id, u: uid }, 1800);
+      return Object.assign(text({ scene: row.id, upload: link, how: `curl -sS --data-binary @design.svg '${link}'`, note: "Send an .svg or .json file, up to 3 MB, within 30 minutes. It answers with what was added or what to fix; then look with render_frames. Anyone with this link can add to this scene until it expires, so don't share it." }), { quiet: true });
+    } },
   { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes. Many layers at once (a swatch's fill in every copy, a row of labels): edits, a list of {layer, props, at, ease}, in one step.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" },
       edits: { type: "array", maxItems: 100, description: "instead of layer/props: several edits in one step (one undo)", items: obj({ layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string" } }, ["layer", "props"]) } }),
@@ -702,7 +732,7 @@ export const TOOLS = [
 
 // Editing tools answer with what they did: in a ui scene, smart guides for the layers changed (numbers, no rendering; look: true adds a picture),
 // otherwise a picture of the result: a still where the edit was made, or a few frames when the motion changed.
-const SHOW = new Set(["hue_wave", "trace_pixels", "simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["hue_wave", "simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
+const SHOW = new Set(["hue_wave", "trace_pixels", "simulate", "sculpt", "make_component", "apply_motion", "new_scene", "add_layers", "import_design", "edit_layer", "set_keyframes", "edit_path", "remove_layers", "move_layer", "set_scene", "undo", "start_over"]), MOTION = new Set(["hue_wave", "simulate", "apply_motion", "set_keyframes", "set_scene", "start_over"]);
 // ---- JSON-RPC ----
 const reply = (id, body, status = 200, headers = {}) => new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status, headers: { "content-type": "application/json", ...headers } });
 // No token: point the client at our OAuth server (functions/oauth/) so it can sign the user in.
@@ -728,7 +758,7 @@ export async function onRequestPost({ request, env }) {
     const before = SHOW.has(tool.name) && tool.name !== "new_scene" ? await load(env, uid, args.scene).then((r) => r.doc, () => null) : null;
     const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
     let structured = content.structured ?? (SHOW.has(tool.name) ? { guides: [] } : undefined); // a tool with an outputSchema always answers with it
-    if (SHOW.has(tool.name) && !args.system) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
+    if (SHOW.has(tool.name) && !args.system && !content.quiet) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
       let d = row.doc;
       const motion = MOTION.has(tool.name), times = motion ? evenly(d, 4) : [clamp(+args.at || 0, 0, d.duration)];
       const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), ids = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id).slice(0, 12);
