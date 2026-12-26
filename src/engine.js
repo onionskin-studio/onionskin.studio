@@ -946,15 +946,20 @@ export const goHome = async () => {
   pause(), (settings = false), (home = true), notify(), clearTimeout(cloudTimer), await cloudSave(), listScenes(), loadThumbs();
 };
 addEventListener("popstate", () => { const q = new URLSearchParams(location.search), id = q.get("s"); project = q.get("p"); if (user) location.pathname === "/settings" ? openSettings() : id ? openScene(id) : goHome(); });
+const drawn = {}; // scene id → the updated_at its thumbnail was drawn from: only a scene that changed is downloaded again (a doc is about 300 KB)
 async function loadThumbs() { // each file card's page (its last opened) at its middle frame, drawn here from its saved doc, a few at a time so they show as they come; only the files in the folder you're looking at
   const p = project, q = sb.from("files").select("id"), { data: fs } = await (p ? q.eq("project_id", p) : q.is("project_id", null));
-  const { data: ls } = await sb.from("scenes").select("id,file_id").in("file_id", (fs ?? []).map((f) => f.id)).order("opened_at", { ascending: false });
-  const seen = new Set(), ids = (ls ?? []).filter((r) => !seen.has(r.file_id) && seen.add(r.file_id)).map((r) => r.id); // the same page Home shows (its ps[0])
-  for (let i = 0; i < ids.length; i += 4) {
-    const { data } = await sb.from("scenes").select("id,doc").in("id", ids.slice(i, i + 4));
+  const { data: ls } = await sb.from("scenes").select("id,file_id,updated_at").in("file_id", (fs ?? []).map((f) => f.id)).order("opened_at", { ascending: false });
+  const seen = new Set(), rows = (ls ?? []).filter((r) => !seen.has(r.file_id) && seen.add(r.file_id)); // the same page Home shows (its ps[0])
+  for (let i = 0, some; i < rows.length; i += 4) {
+    some = rows.slice(i, i + 4).filter((r) => drawn[r.id] !== r.updated_at);
+    if (!some.length) continue;
+    for (const r of some) drawn[r.id] = r.updated_at;
+    const { data, error } = await sb.from("scenes").select("id,doc").in("id", some.map((r) => r.id));
+    if (error) for (const r of some) delete drawn[r.id]; // try again next time
     for (const r of data ?? []) { const d = clean(r.doc); if (d) await fontsLoaded(d), (thumbs[r.id] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgOf(d, d.duration / 2))); }
-    if (p !== project) return; // they left the folder
     thumbs = { ...thumbs }, notify();
+    if (p !== project) return; // they left the folder
   }
 }
 // A new file (its first page; the database makes the file), in the project you're in.
@@ -1193,6 +1198,7 @@ async function turnOn() { // a fresh token for the agent's calls to /mcp (making
 }
 addEventListener("anymcp:enable-request", turnOn);
 async function sync(p) { // an agent (or another tab) changed your scenes: what's in the file you're in shows at once; other files only update their lists
+  if (p?.new?.doc) delete drawn[p.new.id]; // its picture changed, even when updated_at didn't (a colour or component changed across the file)
   if (home) return listScenes(), loadThumbs(); // on your files page they just show up there
   const mine = fileOf(sceneId)?.id;
   await listScenes();
@@ -1203,7 +1209,7 @@ async function sync(p) { // an agent (or another tab) changed your scenes: what'
     if (scenes.some((r) => r.id === sceneId)) await pull(sceneId), notify();
     else { const next = scenes.find((r) => r.file_id === mine) ?? null; next ? await openScene(next.id) : goHome(); } // yours was deleted
   }
-  if (!row || row.file_id === mine) loadBoard(); // the page's other frames, redrawn
+  if (!row || (row.file_id === mine && row.id !== sceneId)) loadBoard(); // the page's other frames, redrawn (not for each save of the one you're editing)
 }
 addEventListener("anymcp:changed", () => sync());
 // The bar's status wins, except an "off" while it's still finding an agent the database says exists (it reports off first, then on)
