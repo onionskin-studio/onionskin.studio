@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -216,6 +216,7 @@ async function editOne(d, a) { // one edit_layer edit, applied to the doc
   if (a.ease && !easeOf(a.ease)) throw new Error(`Unknown ease ${a.ease}`);
   for (const [p, v] of Object.entries(a.props ?? {})) {
     check(p, v);
+    if (p === "textAnim" && L.type !== "text") throw new Error(`textAnim is for text layers; ${L.id} is a ${L.type}`);
     if (p === "parent") { L.parent = v, parentOk(d, L); continue; }
     if (p === "fillVar" || p === "strokeVar") { // link it to a named colour (and paint it now), or "" to unlink
       if (v && !d.colors?.[v]) throw new Error(`No colour "${v}". The file's colours: ${Object.keys(d.colors ?? {}).join(", ") || "none yet (set_colors)"}`);
@@ -314,6 +315,11 @@ const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, rx: { type: "number" }, ry: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number" },
   scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" },
   px: { type: "number" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
+  trimStart: { type: "number", minimum: 0, maximum: 1, description: "rect, ellipse, path: where the stroke starts along its outline (0-1); key it with trimEnd so a line draws itself" }, trimEnd: { type: "number", minimum: 0, maximum: 1, description: "where the stroke ends (0-1, default 1)" },
+  textAnim: { type: "array", maxItems: 2, description: "text: an entrance (dir in) and/or an exit (dir out) by letter, word or line; the text stays one editable layer. [] removes it. guide keys", items: { type: "object", additionalProperties: false, properties: {
+    dir: { type: "string", enum: ["in", "out"] }, by: { type: "string", enum: TEXT_BY }, order: { type: "string", enum: TEXT_ORDER }, at: { type: "number", minimum: 0, description: "start, s" }, dur: { type: "number", minimum: 0, description: "the whole stagger, s" },
+    overlap: { type: "number", minimum: 0, maximum: 1, description: "each group's share of dur (0: each pops on at its turn)" }, ease: { type: "string" }, move: { type: "string", enum: TEXT_MOVE, description: "the way it travels (\"\" none)" }, distance: { type: "number", minimum: 0 },
+    fade: { type: "boolean" }, scale: { type: "number", minimum: 0, description: "its size at the far end (1 none)" }, rotate: { type: "number", description: "degrees at the far end" }, blur: { type: "number", minimum: 0, maximum: 50 } }, required: ["dir"] } },
   text: { type: "string" }, size: { type: "number" }, hidden: { type: "boolean" },
   font: { type: "string" }, weight: { type: "number", minimum: 100, maximum: 900 }, lineHeight: { type: "number" }, letterSpacing: { type: "number" }, align: { type: "string", enum: ALIGNS }, wrap: { type: "boolean" },
   d: { type: "string" }, radius: { type: "number", minimum: 0 },
@@ -334,7 +340,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
-  if (p === "radii" ? !(Array.isArray(v) && (!v.length || (v.length === 4 && v.every((x) => Number.isFinite(x) && x >= 0)))) : p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
+  if (p === "textAnim" ? !Array.isArray(v) : p === "radii" ? !(Array.isArray(v) && (!v.length || (v.length === 4 && v.every((x) => Number.isFinite(x) && x >= 0)))) : p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
     : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fillVar" || p === "strokeVar" ? !(v === "" || VAR.test(v)) : p === "fixW" || p === "fixH" || p === "growCenter" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead

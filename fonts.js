@@ -143,7 +143,7 @@ export function layoutText(doc, L) {
   const key = [r.url, fontAt(r.url) ? 1 : F ? 2 : 0, G ? 1 : 0, L.text, size, lh, ls, align, wrapW].join("\u0001");
   let out = cache.get(key);
   if (out) return { ...out, why: out.why || why };
-  if (!F) return { d: "", w: 0, h: 0, lines: [], missing: [], why: why || "loading", loading: !loaded.has(r.url) || !loaded.has(fb.url) };
+  if (!F) return { d: "", glyphs: [], w: 0, h: 0, lines: [], missing: [], why: why || "loading", loading: !loaded.has(r.url) || !loaded.has(fb.url) };
   const s = size / F.upm, missing = new Set();
   const glyph = (ch) => { // the font's glyph, else the fallback's, else the font's empty box (reported)
     const c = ch.codePointAt(0), g = F.glyph(c);
@@ -169,13 +169,21 @@ export function layoutText(doc, L) {
     lines.push(line.trimEnd());
   }
   const ws = lines.map(width), W = wrapW < Infinity ? wrapW : Math.max(0, ...ws), H = lines.length * lh, top = (lh - (F.asc - F.desc) * s) / 2 + F.asc * s;
-  let d = "";
+  let d = "", word = 0;
+  const glyphs = []; // each visible letter: its outline, line, word and span (text animation moves them by letter, word or line)
   lines.forEach((ln, i) => {
     let x = align === "left" ? -W / 2 : align === "right" ? W / 2 - ws[i] : -ws[i] / 2;
     const y = -H / 2 + i * lh + top;
-    for (const ch of ln) { const { f, g } = glyph(ch), k = size / f.upm; d += glyphPath(f, g, x, y, k); x += f.adv(g) * k + ls; }
+    for (const ch of ln) {
+      const { f, g } = glyph(ch), k = size / f.upm, gd = glyphPath(f, g, x, y, k), a = f.adv(g) * k;
+      d += gd;
+      if (/\s/.test(ch)) word++;
+      else if (gd) glyphs.push({ d: gd, line: i, word, x0: x, x1: x + a, y0: -H / 2 + i * lh, y1: -H / 2 + (i + 1) * lh });
+      x += a + ls;
+    }
+    word++;
   });
-  out = { d, w: W, h: H, lines, missing: [...missing], why, used: F === fontAt(r.url) ? `${r.family} ${r.weight}` : `${FALLBACK} ${fb.weight}` };
+  out = { d, glyphs, w: W, h: H, lines, missing: [...missing], why, used: F === fontAt(r.url) ? `${r.family} ${r.weight}` : `${FALLBACK} ${fb.weight}` };
   if (cache.size > 300) cache.clear();
   cache.set(key, out);
   return out;

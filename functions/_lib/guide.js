@@ -21,10 +21,12 @@ A layer: id, type (rect, ellipse, path, text, image), x/y (its centre, px), w/h,
 - group: a layer that draws nothing; what's attached to it moves, turns, scales, fades and animates with it (a card and its contents, a character's head).
 add_layers builds many at once (give ids so later items can use them as parent); edit_layer changes one; remove_layers deletes several (each with what's attached to it); move_layer restacks.`,
 
-  keys: `x, y, rotation, scale, sx, sy, opacity, fill and d can be animated: keys[prop] = [{t (seconds), value, ease}].
+  keys: `x, y, rotation, scale, sx, sy, opacity, fill, d, trimStart and trimEnd can be animated: keys[prop] = [{t (seconds), value, ease}].
 - ease is the curve INTO that key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2).
 - Before the first key a track holds its value, after the last the last one. A loop should end where it starts.
 - Path keys morph when they share the same commands (same letters, same count of numbers).
+- Lines that draw themselves: a rect, ellipse or path with a stroke shows its outline only from trimStart to trimEnd (0-1 along its whole length, subpath after subpath; the fill is untouched). Key trimEnd 0 → 1 to draw it on, then trimStart 0 → 1 to wipe it off (a signature, a route, a logo's outline). Give it fillType none for a pure line.
+- Text that reveals by letter, word or line: textAnim on a text layer (edit_layer or add_layers), not one layer per letter, so the text stays editable and keeps its exact layout. Up to two entries, an entrance {dir: "in"} and an exit {dir: "out"}: by letter|word|line, order ltr|rtl|center|random, at (start s), dur (the whole stagger s), overlap (each group's share of dur, 0-1), ease, and any mix of move (up/down/left/right) with distance px, fade, scale (size at the far end), rotate (deg), blur (px). An entrance hides the text until its turn. Typewriter: by letter, overlap 0, fade only (move ""). Words rising: by word, move up, distance 24, overlap 0.5, ease-out.
 - set_keyframes replaces a whole track (keys: [] removes it); edit_layer with at sets one key; set_scene retime stretches every key to a new duration; start_over clears all motion.`,
 
   rigging: `Start characters from an example (new_scene example) rather than a blank canvas: ${Object.entries(EXAMPLES).map(([k, x]) => `${k}: ${x.about}`).join("; ")}.

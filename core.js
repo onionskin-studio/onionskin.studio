@@ -1,6 +1,6 @@
 // Onionskin's document model, shared by the editor (app.js) and the agent's MCP tools (functions/mcp.js).
 import { layoutText, FAMILIES, ALIGNS } from "./fonts.js";
-export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "stroke", "d"]; // stroke: its outline colour (a focus ring); the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
+export const FPS = 24, PROPS = ["x", "y", "z", "rotation", "rx", "ry", "scale", "sx", "sy", "opacity", "fill", "stroke", "d", "trimStart", "trimEnd"]; // stroke: its outline colour (a focus ring); trimStart/trimEnd: how much of the outline shows (0-1, a line that draws itself); the animatable ones (z: depth, toward the viewer; rx/ry: tilt; sx/sy: squash and stretch; d: a path's shape, so it can morph)
 export const FILL_TYPES = ["solid", "linear", "radial", "none"]; // linear/radial: a gradient from fill to fill2
 export const PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE\s,.+-]{1,8000}$/; // SVG path data, nothing else
 const NUM = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
@@ -82,6 +82,8 @@ function cleanLayers(list, max) {
         fillType: FILL_TYPES.includes(L.fillType) ? L.fillType : "solid", fill2: col(L.fill2, "#1a1a1a"), angle: num(L.angle, 90), gx: clamp(num(L.gx, -0.15), -0.5, 0.5), gy: clamp(num(L.gy, -0.2), -0.5, 0.5),
         blur: clamp(num(L.blur, 0), 0, 50), radius: clamp(num(L.radius, 0), 0, 1000), parent: typeof L.parent === "string" ? L.parent.slice(0, 40) : "",
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
+        ...(["rect", "ellipse", "path"].includes(L.type) && num(L.trimStart, 0) > 0 && { trimStart: clamp(L.trimStart, 0, 1) }), ...(["rect", "ellipse", "path"].includes(L.type) && num(L.trimEnd, 1) < 1 && { trimEnd: clamp(L.trimEnd, 0, 1) }),
+        ...(L.type === "text" && Array.isArray(L.textAnim) && L.textAnim.length && { textAnim: cleanTextAnim(L.textAnim) }),
         hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(num(L.lens, 1) > 1 && ["rect", "ellipse", "path"].includes(L.type) && { lens: clamp(L.lens, 1, 8) }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
           weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
@@ -149,6 +151,7 @@ export function expand(doc, depth = 0) {
     const id = (x) => `${I.id}/${x}`, o = I.overrides ?? {}, dt = I.start ?? 0;
     const inner = (c) => c.type === "instance" && Object.fromEntries(Object.entries(o).filter(([k]) => k.startsWith(c.id + "/")).map(([k, v]) => [k.slice(c.id.length + 1), v])); // "copy/part": a part of a copy inside it
     for (const c of C.layers) layers.push({ ...c, ...o[c.id], ...(inner(c) && { overrides: { ...c.overrides, ...inner(c) } }), id: id(c.id), parent: c.parent ? id(c.parent) : I.id, of: I.id, hidden: !!(I.hidden || (o[c.id]?.hidden ?? c.hidden)),
+      ...(c.textAnim && dt && { textAnim: c.textAnim.map((a) => ({ ...a, at: a.at + dt })) }),
       keys: Number.isFinite(I.still) || dt ? Object.fromEntries(Object.entries(c.keys).map(([p, ks]) => [p, stopAt(ks, I.still).map((k) => ({ ...k, t: k.t + dt }))])) : c.keys });
   }
   return expand({ ...doc, layers }, depth + 1); // a component can hold copies of others (a logo in a nav): unpack those too
@@ -211,7 +214,8 @@ export function setGrowCenter(doc, L, on) {
   const b1 = c(boundsOf(doc, L.id, [0], 0));
   if (b0 && b1) for (const [i, p] of [[0, "x"], [1, "y"]]) { const d = b0[i] - b1[i]; if (Math.abs(d) < 0.01) continue; L[p] += d; if (L.keys?.[p]) L.keys[p] = L.keys[p].map((k) => ({ ...k, value: k.value + d })); }
 }
-export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p]);
+const DEF = { trimStart: 0, trimEnd: 1 }; // optional properties: their value when a layer doesn't have them
+export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p] ?? DEF[p]);
 
 // Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head), seen through the camera. [a b c d e f] like SVG matrix().
 // It turns and scales about its pivot (px, py in its own coordinates, like CSS transform-origin: a shoulder, a hip), and sx/sy squash and stretch along its own axes.
@@ -297,6 +301,106 @@ export function grad(L) {
   return { cx: 0.5 + L.gx, cy: 0.5 + L.gy, r: 0.5 + Math.hypot(L.gx, L.gy) };
 }
 
+// ---- text animation: a text layer reveals (in) or leaves (out) by letter, word or line, still one editable layer ----
+// Each entry: dir in|out, by letter|word|line, order ltr|rtl|center|random, at (start, s), dur (the whole stagger, s), overlap (0-1: each group's share of dur;
+// 0 = each pops on at its turn, a typewriter), ease, and any mix of move (up/down/left/right, distance px), fade, scale (its size at the far end), rotate (deg), blur (px).
+export const TEXT_BY = ["letter", "word", "line"], TEXT_ORDER = ["ltr", "rtl", "center", "random"], TEXT_MOVE = ["", "up", "down", "left", "right"];
+export const textAnimDefault = (dir = "in") => ({ dir, by: "word", order: "ltr", at: 0, dur: 0.8, overlap: 0.5, ease: dir === "in" ? "ease-out" : "ease-in", move: "up", distance: 24, fade: true, scale: 1, rotate: 0, blur: 0 });
+export function cleanTextAnim(list) {
+  const num = (v, def, a, b) => clamp(Number.isFinite(v) ? v : def, a, b);
+  return (Array.isArray(list) ? list : []).slice(0, 2).map((a) => { const D = textAnimDefault(a?.dir === "out" ? "out" : "in"); return { dir: D.dir, by: TEXT_BY.includes(a.by) ? a.by : D.by, order: TEXT_ORDER.includes(a.order) ? a.order : D.order,
+    at: num(a.at, 0, 0, 60), dur: num(a.dur, D.dur, 0, 20), overlap: num(a.overlap, D.overlap, 0, 1), ease: easeOf(a.ease) ? a.ease : D.ease, move: TEXT_MOVE.includes(a.move) ? a.move : D.move,
+    distance: num(a.distance, D.distance, 0, 2000), fade: a.fade !== false, scale: num(a.scale, 1, 0, 10), rotate: num(a.rotate, 0, -720, 720), blur: num(a.blur, 0, 0, 50) }; });
+}
+const UNITS = new WeakMap(), RANK = { letter: 0, word: 1, line: 2 };
+const keyOf = (by, g, j) => (by === "letter" ? j : by === "word" ? `${g.line}:${g.word}` : g.line);
+function textGroups(T, A, seed) { // the units drawn (the finest grouping any entry uses) and, per entry, each unit's group centre and its turn (0-1)
+  let m = UNITS.get(T.glyphs); if (!m) UNITS.set(T.glyphs, (m = new Map()));
+  const k = JSON.stringify([seed, A.map((a) => [a.by, a.order])]);
+  if (m.has(k)) return m.get(k);
+  const fine = A.reduce((b, a) => (RANK[a.by] < RANK[b] ? a.by : b), "line"), units = [];
+  T.glyphs.forEach((g, j) => { const u = keyOf(fine, g, j); if (units.at(-1)?.key === u) units.at(-1).g.push(g); else units.push({ key: u, g: [g] }); });
+  const per = A.map((a) => {
+    const groups = new Map();
+    T.glyphs.forEach((g, j) => { const q = keyOf(a.by, g, j), G = groups.get(q) ?? groups.set(q, { x0: Infinity, x1: -Infinity, y0: g.y0, y1: g.y1 }).get(q); G.x0 = Math.min(G.x0, g.x0), G.x1 = Math.max(G.x1, g.x1); });
+    const list = [...groups.values()], N = list.length, idx = list.map((_, i) => i);
+    if (a.order === "random") { let h = 2166136261; for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); for (let i = N - 1; i > 0; i--) { h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0; const r = h % (i + 1); [idx[i], idx[r]] = [idx[r], idx[i]]; } }
+    const pos = (i) => (N < 2 ? 0 : a.order === "rtl" ? 1 - i / (N - 1) : a.order === "center" ? Math.abs(i - (N - 1) / 2) / ((N - 1) / 2) : a.order === "random" ? idx.indexOf(i) / (N - 1) : i / (N - 1));
+    const keys = [...groups.keys()];
+    return units.map((u) => { const i = keys.indexOf(keyOf(a.by, u.g[0], T.glyphs.indexOf(u.g[0]))), G = list[i]; return { cx: (G.x0 + G.x1) / 2, cy: (G.y0 + G.y1) / 2, pos: pos(i) }; });
+  });
+  const out = { units: units.map((u) => u.g.map((g) => g.d).join("")), per };
+  m.size > 50 && m.clear(), m.set(k, out);
+  return out;
+}
+const mul2 = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0], "": [0, 0] };
+// The text's parts at t, in the layer's own coordinates: [{ d, m (a 2D matrix), o (opacity), blur }], and rest: true when every part is in place (draw it whole).
+export function textParts(doc, L, t) {
+  const A = L.textAnim;
+  if (L.type !== "text" || !A?.length) return null;
+  const T = layoutText(doc, L);
+  if (!T.glyphs?.length) return null;
+  const { units, per } = textGroups(T, A, L.id);
+  let rest = true;
+  const parts = units.map((d, u) => {
+    let m = [1, 0, 0, 1, 0, 0], o = 1, blur = 0;
+    A.forEach((a, j) => {
+      const G = per[j][u], g = a.dur * a.overlap, s = a.at + (a.dur - g) * G.pos, p = g > 0 ? clamp((t - s) / g, 0, 1) : t >= s ? 1 : 0, e = (easeOf(a.ease) ?? EASES.ease)(p), k = a.dir === "in" ? 1 - e : e;
+      if (Math.abs(k) < 1e-6) return;
+      rest = false;
+      const [vx, vy] = DIRS[a.move], sgn = a.dir === "in" ? -1 : 1, sc = 1 + (a.scale - 1) * k, r = (a.rotate * k * Math.PI) / 180, c = Math.cos(r) * sc, sn = Math.sin(r) * sc;
+      m = mul2([c, sn, -sn, c, G.cx + sgn * vx * a.distance * k - c * G.cx + sn * G.cy, G.cy + sgn * vy * a.distance * k - sn * G.cx - c * G.cy], m);
+      if (a.fade) o *= clamp(1 - k, 0, 1);
+      blur = Math.hypot(blur, Math.max(0, a.blur * k));
+    });
+    return { d, m: m.map((v) => +v.toFixed(4)), o: +o.toFixed(4), blur: +blur.toFixed(3) };
+  });
+  return { parts, rest };
+}
+
+// ---- trim: a stroke that shows only part of its outline, from trimStart to trimEnd (0-1 along its whole length, subpath after subpath), so a line can draw itself ----
+const TRIMS = new Map(), N_LUT = 32;
+const cub = (q, t) => [0, 1].map((a) => (1 - t) ** 3 * q[0][a] + 3 * (1 - t) ** 2 * t * q[1][a] + 3 * (1 - t) * t * t * q[2][a] + t ** 3 * q[3][a]);
+const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const splitC = (q, t) => { const a = lerp2(q[0], q[1], t), b = lerp2(q[1], q[2], t), c = lerp2(q[2], q[3], t), d = lerp2(a, b, t), e = lerp2(b, c, t), f = lerp2(d, e, t); return [[q[0], a, d, f], [f, e, c, q[3]]]; };
+function measure(d) {
+  const segs = [];
+  let cur = [0, 0], start = [0, 0], sub = -1, total = 0;
+  for (const c of toCmds(d)) {
+    if (c[0] === "M") { cur = start = [c[1], c[2]], sub++; continue; }
+    const q = c[0] === "C" ? [cur, [c[1], c[2]], [c[3], c[4]], [c[5], c[6]]] : null, end = c[0] === "Z" ? start : c[0] === "L" ? [c[1], c[2]] : [c[5], c[6]];
+    let len, lut;
+    if (q) { lut = [0]; let p = q[0]; for (let i = 1; i <= N_LUT; i++) { const n = cub(q, i / N_LUT); lut.push(lut[i - 1] + Math.hypot(n[0] - p[0], n[1] - p[1])), (p = n); } len = lut[N_LUT]; }
+    else len = Math.hypot(end[0] - cur[0], end[1] - cur[1]);
+    if (len > 1e-9) segs.push({ a: cur, b: end, q, lut, len, at: total, sub: Math.max(sub, 0) }), (total += len);
+    cur = end;
+  }
+  return { segs, total };
+}
+const tOf = (S, l) => { if (!S.q) return l / S.len; const u = S.lut; let i = 1; while (i < N_LUT && u[i] < l) i++; return (i - 1 + (l - u[i - 1]) / (u[i] - u[i - 1] || 1)) / N_LUT; };
+export function trimD(d, s, e) {
+  if (s <= 0 && e >= 1) return d;
+  let P = TRIMS.get(d);
+  if (!P) TRIMS.size > 300 && TRIMS.clear(), TRIMS.set(d, (P = measure(d)));
+  const lo = s * P.total, hi = e * P.total, f = (p) => `${+p[0].toFixed(2)} ${+p[1].toFixed(2)}`;
+  let out = "", last = null;
+  for (const S of P.segs) {
+    if (S.at + S.len <= lo || S.at >= hi) continue;
+    const t0 = tOf(S, Math.max(0, lo - S.at)), t1 = tOf(S, Math.min(S.len, hi - S.at));
+    if (t1 <= t0) continue;
+    const from = S.q ? cub(S.q, t0) : lerp2(S.a, S.b, t0);
+    if (!(last === S.sub && t0 === 0)) out += `M ${f(from)} `;
+    if (!S.q) out += `L ${f(lerp2(S.a, S.b, t1))} `;
+    else { const r = t0 > 0 ? splitC(S.q, t0)[1] : S.q, c = t1 < 1 ? splitC(r, (t1 - t0) / (1 - t0))[0] : r; out += `C ${f(c[1])} ${f(c[2])} ${f(c[3])} `; }
+    last = t1 >= 1 ? S.sub : null;
+  }
+  return out.trim();
+}
+// Whether a layer's stroke is (or will be) trimmed, and the stroke's path at t: its outline cut to trimStart..trimEnd
+export const trims = (L) => ["rect", "ellipse", "path"].includes(L.type) && L.strokeWidth > 0 && !!(L.keys.trimStart?.length || L.keys.trimEnd?.length || at(L, "trimStart", 0) > 0 || at(L, "trimEnd", 0) < 1);
+export const strokeD = (doc, L, t) => { const s = clamp(at(L, "trimStart", t), 0, 1), e = clamp(at(L, "trimEnd", t), 0, 1); return (e > s && trimD(shapeAt(doc, L, t), s, e)) || "M 0 0"; }; // nothing showing: a bare move (an empty d would stop an animated export's whole <animate>)
+
 // A frame as SVG (the MCP renders it to PNG for the agent). Text is set in Inter Bold, the font the server bundles.
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 // The shapes with Clip content above a layer: what crops it (outermost last)
@@ -313,12 +417,17 @@ function layerSvg(doc, L, t, i, sid) {
     paint = `url(#p${i})`;
   }
   if (L.blur > 0) defs += `<filter id="b${i}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${L.blur}"/></filter>`;
-  const fa = `fill="${paint}"${sw}`, o = outline(doc, L, t), id = sid ? ` id="${sid}"` : "";
+  const tr = trims(L), fa = `fill="${paint}"${tr ? "" : sw}`, o = outline(doc, L, t), id = sid ? ` id="${sid}"` : "", TP = L.type === "text" && textParts(doc, L, t);
+  // a trimmed stroke: the fill as before, the stroke drawn separately along part of the outline
+  const trim = tr ? `<path${sid ? ` id="${sid}t"` : ""} d="${strokeD(doc, L, t)}" fill="none"${sw}/>` : "";
+  // animated text: each letter, word or line in its own group (moved, faded, blurred); whole when everything is in place
+  const textSvg = () => TP && (sid || !TP.rest) ? TP.parts.map((P, k) => `<g${sid ? ` id="${sid}u${k}"` : ""} transform="matrix(${P.m.join(" ")})" opacity="${P.o}"${L.textAnim.some((a) => a.blur > 0) ? ` filter="url(#tb${i}_${k})"><defs><filter id="tb${i}_${k}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur id="tb${i}_${k}s" stdDeviation="${P.blur}"/></filter></defs>` : ">"}<path d="${P.d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/></g>`).join("")
+    : `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>`;
   out += `<g${sid ? ` id="g${i}"` : ""} transform="matrix(${matrix(doc, L, t).join(" ")})" opacity="${alpha(doc, L, t)}"${L.blur > 0 ? ` filter="url(#b${i})"` : ""}>${defs ? `<defs>${defs}</defs>` : ""}` + (o || (sid && ["rect", "ellipse"].includes(L.type)) || L.radii ? `<path${id} d="${o ?? shapeD(L)}" ${fa}/>` : L.type === "rect" ? `<rect x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" rx="${Math.min(L.radius, L.w / 2, L.h / 2)}" ${fa}/>`
     : L.type === "ellipse" ? `<ellipse rx="${L.w / 2}" ry="${L.h / 2}" ${fa}/>`
     : L.type === "path" ? `<path${id} d="${esc(at(L, "d", t))}" ${fa}/>`
-    : L.type === "text" ? `<path d="${layoutText(doc, L).d}" fill="${L.fillType === "none" ? "none" : f}"${sw}/>` // outlines from fonts.js: the editor draws the same
-    : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + "</g>" + "</g>".repeat(cl.length);
+    : L.type === "text" ? textSvg() // outlines from fonts.js: the editor draws the same
+    : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + trim + "</g>" + "</g>".repeat(cl.length);
   return out;
 }
 const clipD = (doc, A, t) => outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A));
@@ -337,7 +446,7 @@ export function frameSvg(doc, t, bg = true) {
 // ("unreachable") on a page with a lot drawn far off its canvas.
 function offFrame(doc, L, t) {
   if (L.lens > 1) return false;
-  const [x0, y0, x1, y1] = L.type === "text" ? ((T) => [-T.w / 2, -T.h / 2, T.w / 2, T.h / 2])(layoutText(doc, L)) : box(L, t), m = matrix(doc, L, t), pad = (L.blur > 0 ? L.blur * 3 : 0) + (L.strokeWidth || 0) + 2;
+  const [x0, y0, x1, y1] = L.type === "text" ? ((T) => [-T.w / 2, -T.h / 2, T.w / 2, T.h / 2])(layoutText(doc, L)) : box(L, t), m = matrix(doc, L, t), pad = (L.blur > 0 ? L.blur * 3 : 0) + (L.strokeWidth || 0) + 2 + Math.max(0, ...(L.textAnim ?? []).map((a) => a.distance + a.blur * 3));
   const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v)), xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
   return Math.max(...xs) < -pad || Math.min(...xs) > doc.w + pad || Math.max(...ys) < -pad || Math.min(...ys) > doc.h + pad;
 }
@@ -385,6 +494,15 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
     }
     const S = shapeAt(doc, L, 0) !== null && ts.map((t) => shapeAt(doc, L, t));
     if (S) animD(`s${i}`, S);
+    if (trims(L)) animD(`s${i}t`, ts.map((t) => strokeD(doc, L, t)));
+    if (L.type === "text" && textParts(doc, L, 0)) {
+      const P = ts.map((t) => textParts(doc, L, t).parts);
+      P[0].forEach((_, u) => {
+        const TM = P.map((q) => `matrix(${q[u].m.join(",")})`), TO = P.map((q) => q[u].o), TB = P.map((q) => q[u].blur), k = keep(ts.map((_, j) => `${TM[j]}|${TO[j]}`)), vm = TM.some((v) => v !== TM[0]), vo = TO.some((v) => v !== TO[0]);
+        if (vm || vo) css += `@keyframes ${id}-t${i}_${u}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vm ? `transform:${TM[j]};` : ""}${vo ? `opacity:${TO[j]};` : ""}}` : "").join("")}}#${id}-s${i}u${u}{transform-origin:0 0;animation:${id}-t${i}_${u} ${dur}s linear ${run}}`;
+        if (TB.some((v) => v !== TB[0])) { const kb = keep(TB), idx = TB.map((_, j) => j).filter((j) => kb[j]); smil += `<animate href="#tb${i}_${u}s" attributeName="stdDeviation" dur="${dur}s" repeatCount="${rep}" fill="freeze" keyTimes="${idx.map((j) => r(j / n)).join(";")}" values="${idx.map((j) => TB[j]).join(";")}"/>`; }
+      });
+    }
     cl.forEach((A, j) => {
       const CM = ts.map((t) => `matrix(${matrix(doc, A, t).map(r).join(",")})`);
       if (CM.some((v) => v !== CM[0])) { const k = keep(CM); css += `@keyframes ${id}-c${i}_${j}{${CM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-k${i}_${j}p{transform-origin:0 0;animation:${id}-c${i}_${j} ${dur}s linear ${run}}`; }
@@ -514,7 +632,11 @@ export function toCss(doc, name = "scene") {
       [L.type === "text" ? "color" : L.type === "path" ? "fill" : "background-color", ["fill"], (t) => at(L, "fill", t)],
       [L.type === "path" ? "stroke" : "border-color", ["stroke"], (t) => at(L, "stroke", t)],
       ...(L.type === "path" ? [["d", ["d"], (t) => `path("${at(L, "d", t)}")`]] : []),
+      ["stroke-dasharray", ["trimStart", "trimEnd"], (t) => `${r(Math.max(0, at(L, "trimEnd", t) - at(L, "trimStart", t)))} 2`], ["stroke-dashoffset", ["trimStart", "trimEnd"], (t) => r(-at(L, "trimStart", t))],
     ].filter(([, ps]) => ps.some((p) => L.keys[p]?.length));
+    const notes = [groups.some(([p]) => p === "stroke-dasharray") && "trim: draw this as an SVG path with pathLength=\"1\" (one subpath; CSS can't trim a box's border, and a path with several subpaths dashes each from its own start)",
+      L.type === "text" && L.textAnim?.length && `text animation (${L.textAnim.map((a) => `${a.dir === "in" ? "entrance" : "exit"} by ${a.by}`).join(", ")}) isn't exported: CSS can't move one element's letters apart; use the animated SVG export, or wrap each ${L.textAnim[0].by} in its own span and stagger their animation-delay`].filter(Boolean);
+    if (notes.length && !groups.length) { rules.push(`/* ${String(L.name).replace(/\*\//g, "")}: ${notes.join("; ")} */`); continue; }
     if (!groups.length || L.type === "camera") continue;
     const anims = groups.map(([prop, ps, val]) => {
       const keys = ps.flatMap((p) => L.keys[p] ?? []), times = [...new Set([0, ...keys.map((k) => clamp(k.t, 0, D)), D])].sort((a, b) => a - b);
@@ -524,7 +646,7 @@ export function toCss(doc, name = "scene") {
       return `${n} ${D}s linear ${doc.loop ? "infinite" : "both"}`;
     });
     const font = L.type === "text" ? `  font: ${L.weight ?? 700} ${L.size}px/${L.lineHeight ?? 1.2} ${FAMILIES[L.font]?.stack ?? `"${String(L.font).replace(/["\\<]/g, "")}", system-ui, sans-serif`};${L.letterSpacing ? ` letter-spacing: ${L.letterSpacing}px;` : ""} text-align: ${L.align ?? "center"};${L.wrap ? ` width: ${L.w}px;` : " white-space: pre;"}\n` : "";
-    rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")} */\n${font}${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
+    rules.push(`.${cls(L)} { /* ${String(L.name).replace(/\*\//g, "")}${notes.length ? `. ${notes.join("; ")}` : ""} */\n${font}${L.px || L.py ? `  transform-origin: calc(50% + ${r(L.px)}px) calc(50% + ${r(L.py)}px);\n` : ""}  animation: ${anims.join(",\n    ")};\n}`);
   }
   if (!rules.length) return `/* ${name}: nothing is animated yet */`;
   return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element.${doc.layers.some((L) => ["z", "rx", "ry"].some((p) => L[p] || L.keys[p]?.length)) ? ` For depth and tilt, give their container perspective: ${perspective(doc)}px and transform-style: preserve-3d (the camera isn't exported).` : ""} */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;

@@ -3,9 +3,10 @@
 // (the ease), whether it passes its mark and comes back (overshoot), whether it travels in an arc or a curvy path; then the choreography.
 // A jump over within three frames is a cut, not a move, and in a loop the jump back to how it started is the reset. From the keyframes at 60 fps, no rendering.
 import { expand, matrix, at, alpha } from "../../core.js";
+import { layoutText } from "../../fonts.js";
 
 const FPS = 60, HOLD = 0.15, r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
-const CH = { x: 1, y: 1, rotation: 1, scale: 100, sx: 100, sy: 100, opacity: 30, z: 1, rx: 1, ry: 1 }; // what a unit of each is worth, in px-ish
+const CH = { x: 1, y: 1, rotation: 1, scale: 100, sx: 100, sy: 100, opacity: 30, z: 1, rx: 1, ry: 1, trimStart: 100, trimEnd: 100 }; // what a unit of each is worth, in px-ish
 const nameOf = (D, L) => (L.of ? `${D.layers.find((x) => x.id === L.of)?.name ?? L.of} › ${L.name}` : L.name);
 
 function skin(D, L, from, to, loop) {
@@ -129,13 +130,22 @@ export function onionSkin(doc, { layer, ids, from = 0, to = doc.duration } = {})
   const D = expand(doc), under = (L) => { if (ids) return ids.some((id) => L.id === id || L.id.startsWith(id + "/")); if (!layer) return true; for (let p = L, n = 0; p && n < 30; p = D.layers.find((x) => x.id === p.parent), n++) if (p.id === layer) return true; return false; };
   const loop = !!doc.loop && from <= 0 && to >= doc.duration;
   const layers = D.layers.filter((L) => !L.hidden && under(L)).map((L) => skin(D, L, from, to, loop)).filter(Boolean).sort((p, q) => p.window[0] - q.window[0]);
+  // text animation (textAnim): each entrance or exit as its groups, the time each takes and the gap between their starts
+  const texts = D.layers.filter((L) => !L.hidden && under(L) && L.type === "text" && L.textAnim?.length).flatMap((L) => {
+    const G = layoutText(D, L).glyphs ?? [];
+    return L.textAnim.filter((a) => a.at < to && a.at + a.dur > from).map((a) => {
+      const n = new Set(G.map((g, j) => (a.by === "letter" ? j : a.by === "word" ? `${g.line}:${g.word}` : g.line))).size, each = a.dur * a.overlap;
+      return { layer: L.id, name: L.name, [a.dir === "in" ? "enters" : "leaves"]: `by ${a.by}, ${{ ltr: "left to right", rtl: "right to left", center: "from the centre", random: "in random order" }[a.order]}`, window: [r2(a.at), r2(a.at + a.dur)], groups: n,
+        each: r2(each), stagger: n > 1 ? r2((a.dur - each) / (n - 1)) : 0, ease: a.ease, does: [a.move && `moves ${a.move} ${a.distance}px`, a.fade && "fades", a.scale !== 1 && `scales from ${a.scale}`, a.rotate && `turns ${a.rotate}°`, a.blur && `blurs ${a.blur}px`].filter(Boolean).join(", ") || "nothing (no move, fade, scale, turn or blur)" };
+    });
+  });
   // choreography: who moves when; parts that start and stop on the very same frames move in lockstep (no overlapping action)
-  const order = layers.map((s) => ({ layer: s.layer, start: s.window[0], end: s.window[1] }));
+  const order = [...layers.map((s) => ({ layer: s.layer, start: s.window[0], end: s.window[1] })), ...texts.map((x) => ({ layer: x.layer, start: x.window[0], end: x.window[1] }))].sort((a, b) => a.start - b.start);
   const groups = new Map(); for (const o of order) { const k = `${o.start}-${o.end}`; groups.set(k, [...(groups.get(k) ?? []), o.layer]); }
   // a cycle running the whole loop isn't lockstep
   const lockstep = [...groups].filter(([k, ids]) => ids.length >= 3 && k.split("-")[1] - k.split("-")[0] < doc.duration * 0.9).map(([k, ids]) => ({ window: k.split("-").map(Number), layers: ids.slice(0, 8), count: ids.length }));
   const starts = [...new Set(order.map((o) => o.start))].sort((a, b) => a - b), stagger = starts.slice(1).map((s, i) => r2(s - starts[i]));
-  return { duration: doc.duration, loop: !!doc.loop, layers: layers.slice(0, 24), ...(layers.length > 24 && { more: layers.length - 24 }),
+  return { duration: doc.duration, loop: !!doc.loop, layers: layers.slice(0, 24), ...(layers.length > 24 && { more: layers.length - 24 }), ...(texts.length && { text: texts.slice(0, 24) }),
     choreography: { order: order.slice(0, 40), ...(stagger.length && { stagger: stagger.slice(0, 40) }), ...(lockstep.length && { lockstep }) } };
 }
 
@@ -155,5 +165,6 @@ export const ONION_SCHEMA = { type: "object", properties: {
       description: "each move: a stretch of change, split from the next where it holds still 0.15 s or more" },
     cuts: { type: "array", items: { type: "object" }, description: "jumps over within three frames, 50 ms (a pop in, a cut): at, and each property's [before, after]" },
     resets: { type: "array", items: { type: "number" }, description: "in a loop, when it jumps back to how it started (the reset, not a move)" } } } },
+  text: { type: "array", items: { type: "object" }, description: "text animation (textAnim): each entrance (enters) or exit (leaves): how it splits, window, groups (how many letters, words or lines), each (s one group takes), stagger (s between starts), ease and what each group does" },
   choreography: { type: "object", description: "order: each layer's start and end; stagger: gaps between successive starts; lockstep: 3+ layers that start and stop on the same frames ({window, layers, count})" },
 } };

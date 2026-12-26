@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, textParts, trims, strokeD, textAnimDefault, cleanTextAnim, TEXT_BY, TEXT_ORDER, TEXT_MOVE, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -28,7 +28,7 @@ const imgs = new Map(), dims = (L) => { if (L.type !== "text") return [L.w, L.h]
 // Fonts: the same .ttf files the server draws with (fonts.js lays text out and turns it into outlines, so the canvas and every export match)
 const getFont = (u) => fetch(u).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`it answered ${r.status}`))));
 export const fontsLoaded = (d = doc) => loadFonts(expand(d), getFont); // instances' text too
-const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (paths.size > 200) paths.clear(); paths.set(d, (p = new Path2D(d))); } return p; };
+const paths = new Map(), path2d = (d) => { let p = paths.get(d); if (!p) { if (paths.size > 2000) paths.clear(); paths.set(d, (p = new Path2D(d))); } return p; };
 const img = (src) => { let i = imgs.get(src); if (!i) { i = new Image(); i.onload = () => paint(); i.src = src; imgs.set(src, i); } return i; };
 const lbox = (L, t) => (L.type === "group" || L.type === "instance" ? kidsBox(L, t) : box(L, t, ...dims(L))); // [x0, y0, x1, y1] in the layer's own coordinates
 function kidsBox(G, t) { // a group's or instance's box: around everything inside it, in its own coordinates
@@ -70,12 +70,18 @@ function draw(g, t, s = 1, ghost) {
     const m = matrix(D, L, t);
     g.transform(...m);
     g.globalAlpha = alpha(D, L, t) * (ghost ?? 1);
-    if (L.blur > 0) g.filter = `blur(${L.blur * s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]))}px)`; // filters work in device pixels
+    const px = s * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); // filters work in device pixels
+    if (L.blur > 0) g.filter = `blur(${L.blur * px}px)`;
     (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = at(L, "stroke", t)), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
-      const p = path2d(layoutText(doc, L).d);
-      if (L.fillType !== "none") g.fill(p);
-      if (L.strokeWidth > 0) g.stroke(p);
+      const TP = textParts(D, L, t), a = g.globalAlpha;
+      for (const P of TP && !TP.rest ? TP.parts : [{ d: layoutText(doc, L).d }]) { // animated text: each letter, word or line moved, faded and blurred on its own
+        const p = path2d(P.d);
+        if (P.m) g.save(), g.transform(...P.m), (g.globalAlpha = a * P.o), P.blur > 0 && (g.filter = `blur(${Math.hypot(L.blur, P.blur * Math.sqrt(Math.abs(P.m[0] * P.m[3] - P.m[1] * P.m[2]))) * px}px)`);
+        if (L.fillType !== "none") g.fill(p);
+        if (L.strokeWidth > 0) g.stroke(p);
+        if (P.m) g.restore();
+      }
     } else if (L.type === "image") {
       const i = L.src && img(L.src);
       if (i?.complete && i.naturalWidth) g.drawImage(i, -L.w / 2, -L.h / 2, L.w, L.h);
@@ -87,7 +93,7 @@ function draw(g, t, s = 1, ghost) {
         gr.addColorStop(0, at(L, "fill", t)), gr.addColorStop(1, L.fill2), u.addPath(p, new DOMMatrix([1 / w, 0, 0, 1 / h, -x0 / w, -y0 / h]));
         g.save(), g.translate(x0, y0), g.scale(w, h), (g.fillStyle = gr), g.fill(u), g.restore();
       } else if (L.fillType !== "none") g.fill(p);
-      if (L.strokeWidth > 0) g.stroke(p);
+      if (L.strokeWidth > 0) g.stroke(trims(L) ? path2d(strokeD(D, L, t)) : p); // trimmed: only part of the outline
     }
     g.restore();
   }
@@ -566,7 +572,7 @@ export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "sele
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
   ["fillType", "Fill type", "select", "nonimage"], ["fill", "Fill", "color", "nonimage"], ["fill2", "Gradient to", "color", "grad"], ["angle", "Gradient angle", "number", "linear"],
-  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"],
+  ["stroke", "Stroke", "color", "nonimage"], ["strokeWidth", "Stroke width", "number", "nonimage"], ["trimStart", "Trim start", "number", "shape"], ["trimEnd", "Trim end", "number", "shape"], ["blur", "Blur", "number", "drawn"], ["start", "Starts at (s)", "number", "instance"], ["fixed", "Ignore camera", "check", "camera"], ["clip", "Clip content", "check", "shape"], ["lens", "Lens ×", "number", "shape"],
   ["flow", "Direction", "select", "flows"], ["gap", "Gap", "number", "flowing"], ["pad", "Padding ↔", "number", "flowing"], ["padY", "Padding ↕", "number", "flowing"], ["flowAlign", "Align", "select", "flowing"], ["fixW", "Fixed width", "check", "flowing"], ["fixH", "Fixed height", "check", "flowing"], ["growCenter", "Grow from centre", "check", "hugs"], ["free", "Ignore auto layout", "check", "inflow"]];
 export const isUnder = (L, id) => { for (let p = L, n = 0; p && n < 20; p = doc.layers.find((x) => x.id === p.parent), n++) if (p.id === id) return true; return false; };
 function reparent(L, pid) { // attach without a jump: keep where it is on the canvas, now in the new parent's coordinates
@@ -582,6 +588,12 @@ export function setProp(L, p, v, type) { // an inspector field: a select applies
   snap(L.id + p), put(L, p, v), changed();
 }
 export { toggleKey, keyAt };
+// Text animation (entrance and exit): burst groups typing into one undo step
+export function setTextAnim(L, list, burst) {
+  burst ? snap(L.id + "textAnim" + burst) : snap();
+  list.length ? (L.textAnim = cleanTextAnim(list)) : delete L.textAnim;
+  changed();
+}
 // Per-corner radius [top-left, top-right, bottom-right, bottom-left]; null: back to one radius for all four
 export const setRadii = (L, r) => { snap(L.id + "radii"); r ? (L.radii = r.map((v) => Math.max(0, +v || 0))) : delete L.radii; changed(); };
 // Colour variables: named colours a layer's fill or stroke can follow (changing one repaints every layer linked to it)
