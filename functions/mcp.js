@@ -59,15 +59,25 @@ async function filmstrip(doc, frames, cellW, crop, mark = []) {
 }
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 // a label in the frame's pink, haloed in white, kept inside the view (v) where it fits
-const PINK = "#e5007e", tag = (x, y, s, words, v) => `<text x="${v ? clamp(x, v[0] + 2 / s, Math.max(v[0] + 2 / s, v[0] + v[2] - (words.length * 7.2 + 4) / s)) : x}" y="${v ? clamp(y, v[1] + 14 / s, v[1] + v[3] - 4 / s) : y}" font-family="Inter" font-size="${12 / s}" fill="${PINK}" stroke="#fff" stroke-width="${3 / s}" paint-order="stroke">${esc(words)}</text>`;
+// (taken: the labels already placed in this cell; one that would cover another steps down below it)
+const PINK = "#e5007e", tag = (x, y, s, words, v, taken) => {
+  const w = (words.length * 7.2 + 4) / s, h = 15 / s, hits = () => taken.some(([a, b, c]) => x < a + c && a < x + w && Math.abs(y - b) < h);
+  x = clamp(x, v[0] + 2 / s, Math.max(v[0] + 2 / s, v[0] + v[2] - w)), y = clamp(y, v[1] + 14 / s, v[1] + v[3] - 4 / s);
+  const y0 = y;
+  while (hits() && y + h < v[1] + v[3]) y += h;
+  for (let u = y0; hits() && u - h > v[1] + h; ) y = u -= h;
+  taken.push([x, y, w]);
+  return `<text x="${x}" y="${y}" font-family="Inter" font-size="${12 / s}" fill="${PINK}" stroke="#fff" stroke-width="${3 / s}" paint-order="stroke">${esc(words)}</text>`;
+};
 // The layers asked for, outlined and named (name · id) where they are at t.
-const marks = (doc, ids, t, s, v) => ids.map((id) => { const L = doc.layers.find((x) => x.id === id), b = L && boundsOf(doc, id, [t], 0); return b && b[2] > b[0] && b[3] > b[1] ? `<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" fill="none" stroke="${PINK}" stroke-width="${1.5 / s}" stroke-dasharray="${4 / s} ${3 / s}"/>${tag(b[0], b[1] - 4 / s, s, L.name === id ? id : `${L.name} · ${id}`, v)}` : ""; }).join("");
+const marks = (doc, ids, t, s, v, taken = []) => ids.map((id) => { const L = doc.layers.find((x) => x.id === id), b = L && boundsOf(doc, id, [t], 0); return b && b[2] > b[0] && b[3] > b[1] ? `<rect x="${b[0]}" y="${b[1]}" width="${b[2] - b[0]}" height="${b[3] - b[1]}" fill="none" stroke="${PINK}" stroke-width="${1.5 / s}" stroke-dasharray="${4 / s} ${3 / s}"/>${tag(b[0], b[1] - 4 / s, s, L.name === id ? id : `${L.name} · ${id}`, v, taken)}` : ""; }).join("");
 const ghostTimes = ({ t0, t1 }, n = 5) => [...Array(n + 1).keys()].map((k) => t0 + ((t1 - t0) * k) / n);
 // An onion skin, drawn: the scene at t washed out, then each layer's ghosts at 6 evenly spaced times over its move (faint to solid; bunched = slow,
 // spread = fast), the path its origin travels with a dot at each ghost, and its name, id and window where it starts.
 function ghostSvg(doc, items, t, [vx, vy, vw, vh], s) {
   const D = expand(doc), by = new Map(doc.layers.map((L) => [L.id, L])), within = (L, id) => { for (let p = L, n = 0; p && n < 30; p = by.get(p.parent), n++) if (p.id === id) return true; return false; };
-  let out = frameSvg(doc, t, false) + `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}" opacity="0.75"/>`, paths = "";
+  let out = frameSvg(doc, t, false) + `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}" opacity="0.75"/>`, paths = "", tags = "";
+  const taken = [];
   for (const g of items) {
     // the layer with its parts, and what it's attached to (for where it is), drawn as nothing: a foot's ghost isn't the body's
     const up = new Set(); for (let p = by.get(by.get(g.id)?.parent), n = 0; p && n < 30; p = by.get(p.parent), n++) up.add(p.id);
@@ -76,9 +86,9 @@ function ghostSvg(doc, items, t, [vx, vy, vw, vh], s) {
     const n = Math.max(2, Math.min(240, Math.round((g.t1 - g.t0) * 60))), P = [...Array(n + 1).keys()].map((k) => matrix(D, L, g.t0 + ((g.t1 - g.t0) * k) / n)).map((m) => [m[4], m[5]]);
     paths += `<polyline points="${P.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${PINK}" stroke-width="${1.5 / s}"/>`;
     paths += ts.map((u) => { const m = matrix(D, L, u); return `<circle cx="${m[4]}" cy="${m[5]}" r="${3 / s}" fill="${PINK}" stroke="#fff" stroke-width="${1 / s}"/>`; }).join("");
-    paths += tag(P[0][0] + 6 / s, P[0][1] - 6 / s, s, `${L.name === g.id ? "" : `${L.name} · `}${g.id} · ${g.t0.toFixed(2)}–${g.t1.toFixed(2)}s`, [vx, vy, vw, vh]);
+    tags += tag(P[0][0] + 6 / s, P[0][1] - 6 / s, s, `${L.name === g.id ? "" : `${L.name} · `}${g.id} · ${g.t0.toFixed(2)}–${g.t1.toFixed(2)}s`, [vx, vy, vw, vh], taken);
   }
-  return out + paths;
+  return out + paths + tags;
 }
 // The part of the frame to show: these layers (in each version of the scene, over those times) with room around them to place them, at least half
 // the frame each way. null: they fill most of the frame anyway, or draw nothing.
@@ -93,13 +103,17 @@ function focusBox(w, h, parts) {
 }
 // The moments worth seeing in the moves an onion skin read: the biggest move and those overlapping it, at its start, fastest point, overshoot and
 // settle (with a frame between where two are far apart), and which layers move then; elsewhere: the other moves, at other times.
-// When an edit changed where these layers are or how opaque, from its first to its last frame (30 fps): null if it changed neither.
-function changedSpan(before, d, ids) {
+const moved = (A, a, B, b, t) => { const m = matrix(A, a, t), q = matrix(B, b, t); return Math.abs(m[4] - q[4]) + Math.abs(m[5] - q[5]) > 0.5 || m.slice(0, 4).some((v, i) => Math.abs(v - q[i]) > 0.005) || Math.abs(alpha(A, a, t) - alpha(B, b, t)) > 0.01; };
+// its look rather than its place: colour, stroke, shape, how much of its line is drawn, or its text animation while it runs
+const LOOKS = ["fill", "stroke", "d", "trimStart", "trimEnd"];
+const looksNew = (A, a, B, b, t) => LOOKS.some((p) => at(a, p, t) !== at(b, p, t)) || (JSON.stringify(a.textAnim) !== JSON.stringify(b.textAnim) && [...(a.textAnim ?? []), ...(b.textAnim ?? [])].some((x) => t >= x.at && t <= x.at + x.dur));
+// When an edit changed these layers (differs: where they are and how opaque, or their look), from its first to its last frame (30 fps): null if it didn't.
+function changedSpan(before, d, ids, differs = moved) {
   const A = expand(before), B = expand(d), n = Math.max(2, Math.round(d.duration * 30)), hit = [];
   const Ls = ids.map((id) => [A.layers.find((L) => L.id === id), B.layers.find((L) => L.id === id)]).filter(([a, b]) => a && b);
   for (let k = 0; k <= n; k++) {
     const t = (k * d.duration) / n;
-    if (Ls.some(([a, b]) => { const m = matrix(A, a, t), q = matrix(B, b, t); return Math.abs(m[4] - q[4]) + Math.abs(m[5] - q[5]) > 0.5 || m.slice(0, 4).some((v, i) => Math.abs(v - q[i]) > 0.005) || Math.abs(alpha(A, a, t) - alpha(B, b, t)) > 0.01; })) hit.push(t);
+    if (Ls.some(([a, b]) => differs(A, a, B, b, t))) hit.push(t);
   }
   return hit.length ? [hit[0], hit.at(-1)] : null;
 }
@@ -135,6 +149,7 @@ function boardGuides(fr) {
 
 // ---- the database (service key; every query is scoped to the caller's user id) ----
 async function db(env, path, init = {}) {
+  if (init.method && env.seen) env.seen = {};
   const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { apikey: env.SUPABASE_SECRET_KEY, "content-type": "application/json", prefer: init.method === "PATCH" ? "return=minimal" : "return=representation", ...init.headers } }); // a PATCH needn't send the row back
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error(`The database said no (${r.status})`);
@@ -158,11 +173,15 @@ async function copySystem(env, uid, a) { // a marketplace system as a file of th
   const [made, [{ parts }]] = await Promise.all([db(env, "rpc/copy_system", { method: "POST", body: JSON.stringify({ mid: m.file_id, new_name: String(a.name || m.name), uid }) }), db(env, `market?file_id=eq.${m.file_id}&select=parts:library->components`)]);
   return { ...made, system: m.name, components: Object.entries(parts).map(([id, c]) => `${id} (${c.name})`), next: "Look at the example screens (render_frames), then new_scene with a page's id for your own frame, and place components with add_layers type instance. get_scene there lists each one's parts." };
 }
+// env.seen: this call's scene, so an edit downloads it once (before) rather than for each step; any write forgets it, and save leaves what it wrote in env.saved.
 async function load(env, uid, id) {
+  if (env.seen?.[id ?? ""]) return env.seen[id ?? ""];
   if (id && !/^[0-9a-f-]{36}$/i.test(id)) throw new Error("No such scene");
   const [row] = await db(env, `scenes?${id ? `id=eq.${id}&` : ""}user_id=eq.${uid}&order=opened_at.desc&limit=1&select=id,user_id,name,doc,crit,file_id`);
   if (!row) throw new Error(id ? "No such scene" : "No scenes yet: ask the user to open onionskin.studio while signed in, or call new_scene");
-  return { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
+  const got = { ...row, doc: clean(row.doc) ?? demo(), crit: row.crit ?? {} };
+  if (env.seen) env.seen[id ?? ""] = got;
+  return got;
 }
 async function save(env, row, doc) { // the database keeps the doc before as an undo step (supabase/migrations/0005), so the history never travels through here
   if (doc.layers?.length > MAX_LAYERS) throw new Error(`A scene holds at most ${MAX_LAYERS} layers and this would have ${doc.layers.length}: nothing was saved. Merge shapes (one path for many squares) or split it into frames.`);
@@ -179,11 +198,17 @@ async function save(env, row, doc) { // the database keeps the doc before as an 
       const c = { ...o.doc?.components, ...m };
       if (o.doc && JSON.stringify(c) !== JSON.stringify(o.doc.components)) await db(env, `scenes?id=eq.${o.id}`, { method: "PATCH", body: JSON.stringify({ doc: { ...o.doc, components: c } }) }), await db(env, `embeds?scene_id=eq.${o.id}`, { method: "DELETE" });
     }
+  if (env.seen) env.saved = { ...row, doc: d };
   return d;
 }
+// Only what differs from a plain layer, so a big scene fits an agent's context (left_out says what the rest is).
+const PLAIN = { ...Object.fromEntries(["z", "rotation", "rx", "ry", "scale", "sx", "sy", "px", "py", "opacity", "stroke", "strokeWidth", "fillType", "fill2", "angle", "gx", "gy", "blur", "radius", "parent"].map((p) => [p, layer("rect")[p]])), hidden: false, lineHeight: 1.2, letterSpacing: 0, wrap: false };
+const lean = (L) => Object.fromEntries(Object.entries({ ...L, ...(L.src !== undefined && { src: "(image)" }) }).filter(([k, v]) => v !== PLAIN[k] && !(k === "keys" && !Object.keys(v).length)));
+const BIG = 40000; // characters: about what an agent's client takes in one answer
 const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg, ...(d.colors && { colors: d.colors }),
   ...(d.components && { components: Object.fromEntries(Object.entries(d.components).map(([id, c]) => [id, { name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) }])) }),
-  layers_bottom_to_top: d.layers.map((L) => ({ ...L, ...(L.src !== undefined && { src: "(image)" }) })) });
+  left_out: { note: "a layer's values that are these, and empty keys", ...PLAIN }, layers_bottom_to_top: d.layers.map(lean) });
+const outline = (d) => d.layers.map((L) => `${L.id} (${L.type}${L.name !== L.id && L.name !== L.type ? `: ${L.name}` : ""}) at ${r2(L.x)},${r2(L.y)}${L.parent ? ` in ${L.parent}` : ""}${Object.keys(L.keys).length ? `, animates ${Object.keys(L.keys).join(" ")}` : ""}${L.hidden ? ", hidden" : ""}`);
 // What an edit answers (with a picture of the result): the scene in brief, not the whole document again, which would fill the agent's context in a few dozen edits.
 const brief = (row, d, extra) => text({ ...extra, scene: row.id, duration: d.duration, loop: d.loop, layers_bottom_to_top: d.layers.map((L) => L.id) });
 const oneLayer = (d, id) => { const L = d.layers.find((x) => x.id === id); return L && { ...L, ...(L.src !== undefined && { src: "(image)" }) }; };
@@ -361,8 +386,16 @@ export const TOOLS = [
         .filter((s) => [s.id, s.name, s.page?.id, s.page?.name, s.file?.id, s.file?.name, s.file?.project?.name].some((v) => String(v ?? "").toLowerCase().includes(q)));
       return [...text(all.slice(0, max)), ...(all.length > max ? text(`The latest ${max} of ${all.length}${q ? " that match" : ""}: use search (a name or id) or limit for others.`) : [])];
     } },
-  { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values.", inputSchema: obj({ scene: SCENE }), annotations: RO,
-    run: async (a, { env, uid }) => text(view(await load(env, uid, a.scene))) },
+  { name: "get_scene", description: "The scene's document: duration, loop, background and every layer with its properties and keyframe tracks. Edits answer only in brief (layer ids, the layer changed, a picture): call this when you need other layers' exact values. layer: just that layer and its parts. A scene too big for one answer comes back as an outline, one line a layer: then ask for the layers you need.", inputSchema: obj({ scene: SCENE, layer: { type: "string", description: "only this layer and everything attached to it" } }), annotations: RO,
+    run: async (a, { env, uid }) => {
+      const row = await load(env, uid, a.scene), d = row.doc, by = new Map(d.layers.map((L) => [L.id, L]));
+      if (a.layer) findLayer(d, a.layer);
+      const under = (L) => { for (let p = L, n = 0; p && n < 30; p = by.get(p.parent), n++) if (p.id === a.layer) return true; return false; };
+      const v = view(row, a.layer ? { ...d, layers: d.layers.filter(under) } : d);
+      if (JSON.stringify(v).length <= BIG) return text(v);
+      const { left_out, ...rest } = v;
+      return text({ ...rest, layers_bottom_to_top: outline(a.layer ? { layers: d.layers.filter(under) } : d), note: "Too big to send in full, so this is an outline: pass layer to get one layer and its parts with every value." });
+    } },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
     inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, size: { type: "number", minimum: 8, maximum: 400, description: "with layer: draw the part at the size it's used, its longer side this many px (a logo in a 26px nav: does it still read?)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" } }), annotations: RO,
     run: async (a, { env, uid }) => {
@@ -684,7 +717,8 @@ export const TOOLS = [
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), prev = await db(env, "rpc/scene_undo", { method: "POST", body: JSON.stringify({ sid: row.id, uid }) });
       if (!prev) throw new Error("Nothing to undo");
-      return brief(row, clean(prev), { undone: true });
+      env.saved = { ...row, doc: clean(prev) };
+      return brief(row, env.saved.doc, { undone: true });
     } },
   { name: "start_over", description: "Remove every keyframe track, leaving each layer still where it is at t=0, to rebuild the motion from scratch.", inputSchema: obj({ scene: SCENE }),
     run: async (a, { env, uid }) => {
@@ -828,7 +862,8 @@ const reply = (id, body, status = 200, headers = {}) => new Response(JSON.string
 // An agent without a browser callback is told how to connect with a device code instead.
 const signIn = (request, id) => reply(id, { error: { code: -32001, message: `Unauthorized: sign in to Onionskin. MCP apps: OAuth (see the www-authenticate header). An agent that can't receive a browser redirect: POST ${new URL(request.url).origin}/oauth/device {"client_name": "<your name>"}, show the user verification_uri_complete (they click Allow), then every \`interval\` seconds POST /oauth/token with grant_type=urn:ietf:params:oauth:grant-type:device_code and the device_code until it returns access_token. Save it in your harness's secrets/env (e.g. ONIONSKIN_TOKEN; on Agent Keyboard, the site's settings env), never in a file in a repo or in the chat, and send it as Authorization: Bearer.` } }, 401,
   { "www-authenticate": `Bearer resource_metadata="${new URL(request.url).origin}/.well-known/oauth-protected-resource"` });
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env: site }) {
+  const env = Object.assign(Object.create(site), { seen: {}, saved: null }); // this call's own
   ASSETS = env.ASSETS;
   let msg;
   try { msg = await request.json(); } catch { return reply(null, { error: { code: -32700, message: "Parse error" } }, 400); }
@@ -847,7 +882,7 @@ export async function onRequestPost({ request, env }) {
     const before = SHOW.has(tool.name) && tool.name !== "new_scene" ? await load(env, uid, args.scene).then((r) => r.doc, () => null) : null;
     const content = await tool.run(args, { env, uid, origin: new URL(request.url).origin });
     let structured = content.structured ?? (SHOW.has(tool.name) ? { guides: [] } : undefined); // a tool with an outputSchema always answers with it
-    if (SHOW.has(tool.name) && !args.system && !content.quiet) await load(env, uid, tool.name === "new_scene" ? undefined : args.scene).then(async (row) => { // let the agent see what it just did
+    if (SHOW.has(tool.name) && !args.system && !content.quiet) await (env.saved ? Promise.resolve(env.saved) : load(env, uid, tool.name === "new_scene" ? undefined : args.scene)).then(async (row) => { // let the agent see what it just did
       let d = row.doc;
       const motion = MOTION.has(tool.name), times = [motion ? 0 : clamp(+args.at || 0, 0, d.duration)];
       const was = new Map((before?.layers ?? []).map((L) => [L.id, JSON.stringify(L)])), changed = d.layers.filter((L) => was.get(L.id) !== JSON.stringify(L)).map((L) => L.id), ids = changed.slice(0, 12);
@@ -882,8 +917,18 @@ async function editPicture(name, before, d, changed, onion, at) {
   try {
     await Promise.all([d, before].filter(Boolean).map((x) => loadFonts(expand(x), getFont)));
     const by = new Map(d.layers.map((L) => [L.id, L])), named = (list) => list.map((id) => `${(by.get(id) ?? before.layers.find((L) => L.id === id))?.name} (${id})`).join(", ");
+    // a change of look (a colour, a line drawing itself, text coming in): before and after, over the time it covers
+    const over = async (look) => {
+      // at its keys, where a flash peaks, and halfway between where there are few
+      const keys = ids.flatMap((id) => LOOKS.flatMap((p) => by.get(id).keys[p] ?? [])).map((k) => k.t).filter((t) => t > look[0] && t < look[1]), all = [look[0], ...keys.sort((a, b) => a - b), look[1]].map(r2).filter((t, i, A) => !i || t - A[i - 1] > 0.04);
+      while (all.length < 4) { let k = 0; for (let i = 1; i < all.length - 1; i++) if (all[i + 1] - all[i] > all[k + 1] - all[k]) k = i; if (!(all[k + 1] - all[k] > 0.06)) break; all.splice(k + 1, 0, r2((all[k] + all[k + 1]) / 2)); }
+      const ts = all.length > 4 ? [0, 1, 2, 3].map((k) => all[Math.round(((all.length - 1) * k) / 3)]) : all, crop = focusBox(d.w, d.h, [[d, ids, ts], [before, old, ts]]);
+      return img(await filmstrip(d, [...ts.map((t) => ({ t, doc: before, label: "before" })), ...ts.map((t) => ({ t, label: "after" }))], 320, crop, ids), `Before and after this edit, at ${ts.join(", ")}s, the stretch it changed${crop ? `, zoomed in on ${named(ids)}` : ""}; what changed is outlined and named.`);
+    };
     if (MOTION.has(name)) {
-      const span = before && changedSpan(before, d, ids), M = !whole && onion?.layers.length && (keyMoments(onion, span) || keyMoments(onion));
+      const span = before && changedSpan(before, d, ids), look = !whole && before && !span && changedSpan(before, d, ids, looksNew);
+      if (look) return await over(look); // nothing went anywhere
+      const M = !whole && onion?.layers.length && (keyMoments(onion, span) || keyMoments(onion));
       if (!M) return await plain();
       // the layers to ghost: the ones changed that move then (a part's move counts for the layer it's in), not inside another of them
       const moving = (id) => M.layers.some((m) => m === id || m.startsWith(id + "/") || ((L) => { for (let p = L, n = 0; p && n < 30; p = by.get(p.parent), n++) if (p.id === id) return true; return false; })(by.get(m)));
@@ -896,6 +941,9 @@ async function editPicture(name, before, d, changed, onion, at) {
       return img(await filmstrip(d, frames, 320, crop, G), `1-${n}: the move this edit made, at ${M.times.map((t, i) => `${M.labels[i]} ${t}s`).join(", ")}${crop ? `, zoomed in on ${named(G)}` : ""}${G.length ? ", outlined and named" : ""}.${extra ? ` ${extra > 1 ? `${n + 1}-${n + 2}: its onion skin before and after` : `${n + 1}: its onion skin`} (ghosts at 6 even steps over ${w[0]}-${w[1]}s, faint to solid, and the path each travels).` : ""}${M.elsewhere.length ? ` It also moves at other times: ${M.elsewhere.join(", ")} (render_frames with times to see).` : ""}`);
     }
     if (!old.length || whole) return await plain();
+    // text animation set on a layer: it shows while it runs, not at one moment
+    const texts = ids.filter((id) => { const p = before.layers.find((L) => L.id === id); return p && JSON.stringify(p.textAnim) !== JSON.stringify(by.get(id).textAnim); }), runs = texts.length && changedSpan(before, d, texts, looksNew);
+    if (runs) return await over(runs);
     const crop = focusBox(d.w, d.h, [[d, ids, [at]], [before, old, [at]]]);
     return img(await filmstrip(d, [{ t: at, doc: before, label: "before" }, { t: at, label: "after" }], 480, crop, [...ids, ...gone]), `Before and after this edit, at ${at}s${crop ? `, zoomed in on ${named([...ids, ...gone])}` : ""}; what changed is outlined and named.`);
   } catch { return await plain(); }
