@@ -439,13 +439,12 @@ const lensSvg = (doc, L, t, i, under) => `<g id="u${i}">${under}</g><defs><clipP
 export function frameSvg(doc, t, bg = true) {
   doc = expand(doc);
   let out = bg ? `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>` : "";
-  order(doc, t).forEach((L, i) => (out = (L.lens > 1 ? lensSvg(doc, L, t, i, out) : out) + (offFrame(doc, L, t) ? "" : layerSvg(doc, L, t, i))));
+  order(doc, t).forEach((L, i) => offFrame(doc, L, t) || (out = (L.lens > 1 ? lensSvg(doc, L, t, i, out) : out) + layerSvg(doc, L, t, i)));
   return out;
 }
 // Wholly outside the frame (a scrolling page's sections below the screen): nothing to draw, and left out. It saves work, and resvg can trap
-// ("unreachable") on a page with a lot drawn far off its canvas.
-function offFrame(doc, L, t) {
-  if (L.lens > 1) return false;
+// ("unreachable") on a page with a lot drawn far off its canvas. A lens parked out there would draw the whole scene again for nothing.
+export function offFrame(doc, L, t) {
   const [x0, y0, x1, y1] = L.type === "text" ? ((T) => [-T.w / 2, -T.h / 2, T.w / 2, T.h / 2])(layoutText(doc, L)) : box(L, t), m = matrix(doc, L, t), pad = (L.blur > 0 ? L.blur * 3 : 0) + (L.strokeWidth || 0) + 2 + Math.max(0, ...(L.textAnim ?? []).map((a) => a.distance + a.blur * 3));
   const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v)), xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
   return Math.max(...xs) < -pad || Math.min(...xs) > doc.w + pad || Math.max(...ys) < -pad || Math.min(...ys) > doc.h + pad;

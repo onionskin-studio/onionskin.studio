@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, textParts, trims, strokeD, textAnimDefault, cleanTextAnim, TEXT_BY, TEXT_ORDER, TEXT_MOVE, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, offFrame, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, textParts, trims, strokeD, textAnimDefault, cleanTextAnim, TEXT_BY, TEXT_ORDER, TEXT_MOVE, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -56,7 +56,7 @@ function draw(g, t, s = 1, ghost) {
   if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h); // instances drawn as their component's layers
   const list = order(D, t);
   list.forEach((L, k) => {
-    if (L.lens > 1) { // the lens: what's drawn before it again, enlarged about its centre and cropped to it
+    if (L.lens > 1 && (D.flat || !offFrame(D, L, t))) { // the lens: what's drawn before it again, enlarged about its centre and cropped to it
       const m = matrix(D, L, t), N = L.lens, b = g.getTransform();
       g.save(), g.transform(...m), g.clip(shape(L, t, D)), g.setTransform(b), g.translate(m[4], m[5]), g.scale(N, N), g.translate(-m[4], -m[5]);
       if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h);
