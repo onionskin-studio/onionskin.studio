@@ -748,17 +748,23 @@ export const TOOLS = [
       d.fonts = [...(d.fonts ?? []).filter((x) => !(x.family === family && x.weight === weight)), { family, weight, url: `${FONT_URL}${path}` }];
       return brief(row, await save(env, row, d), { note: `"${family}" ${weight} added: set it on text with edit_layer font "${family}", weight ${weight}.` });
     } },
-  { name: "organize", description: "Organize the user's work like the editor's Your files: list (projects, files, pages); new_project {name}; rename_project {project, name}; move_file {file, project or null to take it out}; rename_file {file, name}; new_page {file, name} (with one empty frame on it); rename_page {page, name}. Deleting stays with the user in the editor.",
+  { name: "organize", description: "Organize the user's work like the editor's Your files: list (projects, files, pages); new_project {name}; rename_project {project, name}; move_file {file, project or null to take it out}; rename_file {file, name}; new_page {file, name} (with one empty frame on it); rename_page {page, name}. Project, file and page each take an id or a name. Deleting stays with the user in the editor.",
     inputSchema: obj({ action: { type: "string", enum: ["list", "new_project", "rename_project", "move_file", "rename_file", "new_page", "rename_page"] }, name: { type: "string" }, project: { type: ["string", "null"] }, file: { type: "string" }, page: { type: "string" } }, ["action"]),
     run: async (a, { env, uid }) => {
-      const nm = () => { const n = String(a.name ?? "").trim().slice(0, 80); if (!n) throw new Error("Give it a name"); return n; }, q = (x) => encodeURIComponent(String(x ?? ""));
-      const patch = async (table, id, body) => { const r = await db(env, `${table}?id=eq.${q(id)}&user_id=eq.${uid}`, { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(body) }); if (!r?.length) throw new Error(`No such ${table.slice(0, -1)} of yours: ${id}`); return r[0]; };
-      const mine = async (table, id) => { const [r] = await db(env, `${table}?id=eq.${q(id)}&user_id=eq.${uid}&select=id`); if (!r) throw new Error(`No such ${table.slice(0, -1)} of yours: ${id}`); return r; };
+      const nm = () => { const n = String(a.name ?? "").trim().slice(0, 80); if (!n) throw new Error("Give it a name"); return n; };
+      // by id, or by name when only one has it
+      const mine = async (table, x) => {
+        const what = table.slice(0, -1), n = String(x ?? "").trim(), rows = await db(env, `${table}?user_id=eq.${uid}&select=id,name`), hit = rows.filter((r) => r.id === n), found = hit.length ? hit : rows.filter((r) => r.name.toLowerCase() === n.toLowerCase());
+        if (!n) throw new Error(`Which ${what}? Give its id or name`);
+        if (found.length !== 1) throw new Error(found.length ? `${found.length} ${table} are called "${n}": give the id (${found.slice(0, 5).map((r) => r.id).join(", ")})` : `No such ${what} of yours: ${n}`);
+        return found[0];
+      };
+      const patch = async (table, x, body) => { const { id } = await mine(table, x), [r] = await db(env, `${table}?id=eq.${id}&user_id=eq.${uid}`, { method: "PATCH", headers: { prefer: "return=representation" }, body: JSON.stringify(body) }); return r; };
       switch (a.action) {
         case "list": return text({ projects: await db(env, `projects?user_id=eq.${uid}&select=id,name&order=name`), files: await db(env, `files?user_id=eq.${uid}&select=id,name,project_id,pages(id,name)&order=name`) });
         case "new_project": { const [p] = await db(env, "projects", { method: "POST", body: JSON.stringify({ user_id: uid, name: nm() }) }); return text({ project: p.id, name: p.name }); }
         case "rename_project": return text(await patch("projects", a.project, { name: nm() }));
-        case "move_file": if (a.project) await mine("projects", a.project); return text(await patch("files", a.file, { project_id: a.project || null }));
+        case "move_file": if (a.project === undefined) throw new Error("Which project? null takes it out of its project"); return text(await patch("files", a.file, { project_id: a.project ? (await mine("projects", a.project)).id : null }));
         case "rename_file": return text(await patch("files", a.file, { name: nm() }));
         case "rename_page": return text(await patch("pages", a.page, { name: nm() }));
         case "new_page": {
