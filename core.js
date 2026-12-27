@@ -290,11 +290,18 @@ export function order(doc, t) {
 export function box(L, t, w = L.w, h = L.h) {
   if (L.type !== "path") return [-w / 2, -h / 2, w / 2, h / 2];
   let d = at(L, "d", t);
+  // every frame asks again, and most paths never change shape: read each one once
+  const key = d, got = boxes.get(key);
+  if (got) return [...got];
   // relative, H/V and arc commands aren't x,y pairs: read those as absolute points
   if (/[a-y]|[HVA]/.test(d.replace(/e[-+]?\d/g, ""))) d = fromCmds(toCmds(d));
   const n = (d.match(NUM) ?? []).map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2);
-  return xs.length && ys.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-1, -1, 1, 1];
+  const b = xs.length && ys.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [-1, -1, 1, 1];
+  if (boxes.size > 2000) boxes.clear();
+  boxes.set(key, b);
+  return [...b];
 }
+const boxes = new Map();
 // Gradient geometry in the box's 0-1 units (SVG objectBoundingBox): linear from fill to fill2 along angle (90 = top to bottom); radial from a highlight at gx/gy.
 export function grad(L) {
   if (L.fillType === "linear") { const a = (L.angle * Math.PI) / 180, x = Math.cos(a) / 2, y = Math.sin(a) / 2; return { x1: 0.5 - x, y1: 0.5 - y, x2: 0.5 + x, y2: 0.5 + y }; }
@@ -407,7 +414,7 @@ const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export function clippers(doc, L) { const out = []; for (let A = parentOf(doc, L), n = 0; A && n < 20; A = parentOf(doc, A), n++) if (A.clip) out.push(A); return out; }
 // One layer as SVG at time t (i: its index, for the ids of its gradient, blur and clips; sid: an id for its shape, to animate it)
 function layerSvg(doc, L, t, i, sid) {
-  const cl = clippers(doc, L).map((A, j) => `<clipPath id="k${i}_${j}"><path id="k${i}_${j}p" transform="matrix(${matrix(doc, A, t).join(" ")})" d="${clipD(doc, A, t)}"/></clipPath>`);
+  const cl = clippers(doc, L).filter((A) => sid || !covers(doc, A, t)).map((A, j) => `<clipPath id="k${i}_${j}"><path id="k${i}_${j}p" transform="matrix(${matrix(doc, A, t).join(" ")})" d="${clipD(doc, A, t)}"/></clipPath>`);
   let out = cl.length ? `<defs>${cl.join("")}</defs>` + cl.map((_, j) => `<g clip-path="url(#k${i}_${j})">`).join("") : "";
   const f = at(L, "fill", t), sw = L.strokeWidth > 0 ? ` stroke="${at(L, "stroke", t)}" stroke-width="${L.strokeWidth}" stroke-linejoin="round" stroke-linecap="round"` : "";
   let defs = "", paint = L.fillType === "none" ? "none" : f;
@@ -430,6 +437,30 @@ function layerSvg(doc, L, t, i, sid) {
     : L.src ? `<image href="${L.src}" x="${-L.w / 2}" y="${-L.h / 2}" width="${L.w}" height="${L.h}" preserveAspectRatio="none"/>` : "") + trim + "</g>" + "</g>".repeat(cl.length);
   return out;
 }
+// Whether a clipping shape holds the whole frame (the camera went in through a door or a screen): it crops nothing then, and a clip per layer is slow to draw.
+// The frame's middle is inside the shape's outline and no edge of it comes within 4 px of the frame.
+function covers(doc, A, t) {
+  const m = matrix(doc, A, t), W = doc.w + 4, H = doc.h + 4, cmds = toCmds(clipD(doc, A, t));
+  let inside = false, p = null, s = null;
+  const to = (x, y) => {
+    const q = apply(m, x, y), [ax, ay] = p, dx = q[0] - ax, dy = q[1] - ay;
+    if (ay > doc.h / 2 !== q[1] > doc.h / 2 && ax + ((doc.h / 2 - ay) / dy) * dx > doc.w / 2) inside = !inside;
+    // the part of the edge within the frame, if any
+    let a = 0, b = 1;
+    for (const [d, lo, hi] of [[dx, -4 - ax, W - ax], [dy, -4 - ay, H - ay]]) if (d) (a = Math.max(a, Math.min(lo / d, hi / d))), (b = Math.min(b, Math.max(lo / d, hi / d))); else if (lo > 0 || hi < 0) b = -1;
+    p = q;
+    return a <= b;
+  };
+  let x = 0, y = 0;
+  for (const c of cmds) {
+    if (c[0] === "M") { if (s && to(...s)) return false; (s = [c[1], c[2]]), (p = apply(m, ...s)); }
+    else if (c[0] === "Z") { if (to(...s)) return false; }
+    else if (c[0] === "L") { if (to(c[1], c[2])) return false; }
+    else for (let k = 1; k <= 24; k++) { const u = k / 24, v = 1 - u; if (to(v * v * v * x + 3 * v * v * u * c[1] + 3 * v * u * u * c[3] + u * u * u * c[5], v * v * v * y + 3 * v * v * u * c[2] + 3 * v * u * u * c[4] + u * u * u * c[6])) return false; }
+    [x, y] = c[0] === "Z" ? s : c.slice(-2);
+  }
+  return !(s && to(...s)) && inside;
+}
 const clipD = (doc, A, t) => outline(doc, A, t) ?? (A.type === "path" ? at(A, "d", t) : shapeD(A));
 const shapeAt = (doc, L, t) => outline(doc, L, t) ?? (L.type === "path" ? at(L, "d", t) : ["rect", "ellipse"].includes(L.type) ? shapeD(L) : null);
 // A lens (lens: ×N on a shape) shows everything drawn before it, enlarged N times about its centre and cropped to its shape: that is the group u<i>, used again.
@@ -439,7 +470,8 @@ const lensSvg = (doc, L, t, i, under) => `<g id="u${i}">${under}</g><defs><clipP
 export function frameSvg(doc, t, bg = true) {
   doc = expand(doc);
   let out = bg ? `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>` : "";
-  order(doc, t).forEach((L, i) => offFrame(doc, L, t) || (out = (L.lens > 1 ? lensSvg(doc, L, t, i, out) : out) + layerSvg(doc, L, t, i)));
+  // wholly see-through layers add nothing to the picture (a lens still shows what is under it)
+  order(doc, t).forEach((L, i) => (alpha(doc, L, t) <= 0 && !(L.lens > 1)) || offFrame(doc, L, t) || (out = (L.lens > 1 ? lensSvg(doc, L, t, i, out) : out) + layerSvg(doc, L, t, i)));
   return out;
 }
 // Wholly outside the frame (a scrolling page's sections below the screen): nothing to draw, and left out. It saves work, and resvg can trap
