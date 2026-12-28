@@ -557,7 +557,7 @@ export const TOOLS = [
       return brief(row, out, { added: out.layers.slice(-a.layers.length).map((L) => L.id) });
     } },
   { name: "import_design", description: "Bring in a whole design in one step, as ordinary editable layers: an SVG (a logo, an icon, an export from Figma or Illustrator) or a scene as JSON. Use it instead of redrawing a picture you have as SVG, or for more than a few dozen layers. svg: the markup; or url: an https link to an .svg or .json; or doc: {layers: [...]} in get_scene's format, keys (motion) included. Big file, and you can run commands? Call it with none of these: it answers with an upload link to send the file to, so it never passes through you. It answers with what it added and anything that had to change; undo takes it all back.",
-    inputSchema: obj({ scene: SCENE, svg: { type: "string" }, url: { type: "string" }, doc: { type: "object", description: "{layers, and for a blank scene w, h, bg, duration, loop, colors}. All of it is checked first: with a mistake nothing is imported and you get the list" }, x: { type: "number", description: "SVG: its centre on the canvas (default the middle)" }, y: { type: "number" }, w: { type: "number", minimum: 1, description: "SVG: its width in px (default its own size, shrunk to fit). In a blank scene the canvas takes the SVG's size instead" }, name: { type: "string", description: "SVG: a name for it" }, replace: { type: "boolean", description: "clear the scene's layers first (undo brings them back)" } }),
+    inputSchema: obj({ scene: SCENE, svg: { type: "string" }, url: { type: "string" }, doc: { type: "object", description: "{layers, and for a blank scene (or with replace) w, h, bg, duration, loop, colors}. All of it is checked first: with a mistake nothing is imported and you get the list" }, x: { type: "number", description: "SVG: its centre on the canvas (default the middle)" }, y: { type: "number" }, w: { type: "number", minimum: 1, description: "SVG: its width in px (default its own size, shrunk to fit). In a blank scene the canvas takes the SVG's size instead" }, name: { type: "string", description: "SVG: a name for it" }, replace: { type: "boolean", description: "clear the scene's layers first (undo brings them back)" } }),
     run: async ({ svg, url, doc, ...a }, { env, uid, origin }) => {
       if ([svg, url, doc].filter(Boolean).length > 1) throw new Error("Pass one of svg, url or doc");
       if (url) {
@@ -569,7 +569,7 @@ export const TOOLS = [
       }
       if (svg || doc) return text(await importDesign(env, uid, a, svg ?? JSON.stringify(doc)));
       const row = await load(env, uid, a.scene), link = await signedUrl(env.SUPABASE_SECRET_KEY, origin, "/import", { ...Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v)])), scene: row.id, u: uid }, 1800);
-      return Object.assign(text({ scene: row.id, upload: link, how: `curl -sS --data-binary @design.svg '${link}'`, note: "Send an .svg or .json file, up to 3 MB, within 30 minutes. It answers with what was added or what to fix; then look with render_frames. Anyone with this link can add to this scene until it expires, so don't share it." }), { quiet: true });
+      return Object.assign(text({ scene: row.id, upload: link, how: `curl -sS --data-binary @design.svg '${link}'`, note: "Send an .svg or .json file, up to 3 MB, within 30 minutes. The link works again and again: made with replace: true, it takes each new version of the scene, so the user sees every stage. It answers with what was added or what to fix; then look with render_frames. Anyone with this link can add to this scene until it expires, so don't share it." }), { quiet: true });
     } },
   { name: "edit_layer", description: "Change a layer's properties. For an animated property (one with a keyframe track) pass `at` (seconds) to set or add its key there; `at` on a still property starts a track with that one key. Without `at`, animated properties can't be changed: use set_keyframes. Many layers at once (a swatch's fill in every copy, a row of labels): edits, a list of {layer, props, at, ease}, in one step.",
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, props: LAYER_PROPS, at: { type: "number" }, ease: { type: "string", description: "ease for keys made with at (default ease)" },
@@ -907,6 +907,12 @@ export async function onRequestPost({ request, env: site }) {
       if (!d.ui || look) content.push(...(await editPicture(tool.name, before, d, changed, onion, times[0])));
       content.push(...fontNote(d));
     }, () => {});
+    // many agents are only shown the structured half: what the texts say (the scene's id, an upload link, a picture's caption) goes there too
+    if (SHOW.has(tool.name)) {
+      const said = {}, notes = [];
+      for (const c of content) if (c.type === "text") { let v; try { v = JSON.parse(c.text); } catch {} v && typeof v === "object" ? Object.assign(said, v) : notes.push(c.text); }
+      structured = { ...said, ...(notes.length && { about: notes.join("\n") }), ...structured };
+    }
     return reply(msg.id, { result: { content, ...(structured && { structuredContent: structured }) } });
   }
   catch (e) { return reply(msg.id, { result: { content: text(e.message || "Something went wrong"), isError: true } }); }
@@ -956,6 +962,6 @@ async function editPicture(name, before, d, changed, onion, at) {
 }
 for (const t of TOOLS) if (SHOW.has(t.name) && t.inputSchema.properties) {
   Object.assign(t.inputSchema.properties, { look: { type: "boolean", description: "in a ui scene, also answer with a picture (edits there answer with smart guides, as numbers)" }, snap: { type: "boolean", description: "in a ui scene, move a layer that ends up a few px off a guide (a neighbour's edge or centre, or its parent's centre) onto it" } });
-  t.outputSchema = obj({ onion: ONION_SCHEMA, guides: { type: "array", items: GUIDE_SCHEMA }, snapped: { type: "array", items: { type: "object", properties: { layer: { type: "string" }, dx: { type: "number" }, dy: { type: "number" }, to: { type: "object" } } } } });
+  t.outputSchema = { ...obj({ scene: { type: "string" }, onion: ONION_SCHEMA, guides: { type: "array", items: GUIDE_SCHEMA }, snapped: { type: "array", items: { type: "object", properties: { layer: { type: "string" }, dx: { type: "number" }, dy: { type: "number" }, to: { type: "object" } } } } }), additionalProperties: true };
 }
 export const onRequestGet = () => new Response("Method not allowed", { status: 405, headers: { allow: "POST" } });

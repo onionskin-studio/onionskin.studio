@@ -9,4 +9,5 @@ The rules:
 - Start characters from an example; move them with motion presets and physics, not guessed keys.
 - Design before motion: critique_design until every score is 8+, then animate.
 - Critique is what Onionskin is for: after animating, or when asked, run critique rounds, act on each in full, then tell the user the scores and what you changed.
+- Let the user watch it being made: new_scene first, then save each stage there as you go. If you build with a script, send every version to import_design's upload link (replace: true) instead of bringing it in finished.
 - Keep fixes small and specific, keep layers on the canvas, and never delete the user's work without asking; they can undo any step.`;
