@@ -863,6 +863,7 @@ if (starting) localStorage.setItem("onion:started", "1");
 const shareHash = opened || (making ? "/s/" + making : sessionStorage.getItem("remix") ?? ""); // or one being remixed after signing up
 sessionStorage.removeItem("remix");
 let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
+// a share link plays once, then offers Play again (the scene's own Loop setting stays for the studio, embeds and exports)
 async function fromLink() {
   const slugs = /^\/s\/([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(shareHash)?.[1].split("-").slice(0, 40);
   if (slugs || (filmPage && shareHash === "/film")) {
@@ -879,7 +880,7 @@ async function fromLink() {
     const { data, error } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
     if (!d) return (doc = { ...demo(), layers: [] }), (link = { gone: error ? "Couldn't open this animation. Check your connection and try again." : "This animation isn't shared anymore." }), rebuild(), opened || toast(link.gone), false;
     if (r.id && !opened && !making) return (mineShared = r.id), false;
-    snap(), (doc = d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
+    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
     return true;
   }
   const m = /#d=([\w-]+)/.exec(shareHash);
@@ -888,7 +889,7 @@ async function fromLink() {
     const bin = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const d = clean(JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()));
     if (!d) throw 0;
-    snap(), (doc = d), (sel = selKey = null), (T = 0), (link = {}), rebuild(), fit();
+    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = {}), rebuild(), fit();
     return true;
   } catch { (link = { gone: "That share link is broken." }), notify(), opened || toast(link.gone); return false; }
   finally { if (location.hash) history.replaceState(null, "", location.pathname); }
