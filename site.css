@@ -182,7 +182,7 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .tools > div { display: grid; grid-template-columns: 11em 1fr; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
 .tools dd { margin: 0; color: var(--mute); }
 @media (max-width: 600px) { .tools > div { grid-template-columns: 1fr; } }
-/* closer: "move" hops (squash and stretch, made in Onionskin: "Closer: move hops"), and Pip walks by ("Closer: Pip walks by") */
+/* closer: "move" hops (squash and stretch, made in Onionskin: "Closer: move hops"), and Pip draws a ball ("Closer: Pip draws a ball") */
 .hop { display: inline-block; transform-origin: 50% 85%; margin-inline: .12em; } /* room for the squash, so it never touches its neighbours */
 .hop.go { animation: hop-y 5s linear infinite, hop-r 5s linear infinite, hop-s 5s linear infinite; } /* the 1.2s hop, then a rest: it hops every 5s */
 @keyframes hop-y {
@@ -207,7 +207,7 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
   18%, 100% { scale: 1 1; }
 }
 section.closer { padding-bottom: 0; }
-.walker { display: block; width: 100%; height: auto; aspect-ratio: 1440 / 200; min-height: 120px; margin: 16px 0 0; object-fit: cover; } /* the whole width of the screen: wider than the frame, it scales up whole; on phones it keeps its height and crops the sides */
+.walker { display: block; width: 100%; height: auto; aspect-ratio: 1440 / 260; min-height: 156px; margin: 16px 0 0; object-fit: cover; } /* the whole width of the screen: wider than the frame, it scales up whole; on phones it keeps its height and crops the sides */
 @media (prefers-reduced-motion: reduce) { .hop.go { animation: none; } .walker { display: none; } section.closer { padding-bottom: 72px; } }
 
 /* The design-system carousel: the one in view centred, its neighbours peeking (scroll-snap does the swiping) */
