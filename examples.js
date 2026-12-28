@@ -1,5 +1,5 @@
 // Onionskin's house style, its example scenes and its motion presets (shared by the editor and the agent's MCP tools, like core.js).
-import { layer, clean, at, clamp } from "./core.js";
+import { layer, clean, at, clamp, matrix, uid } from "./core.js";
 
 // ---- the house style: flat shapes, one ink line, a small palette ----
 export const INK = "#2b2233", PAPER = "#f4efe6", SKIN = "#f2c4a0", RED = "#e4572e", BLUE = "#3a6ea5", GOLD = "#f3b33d", BLUSH = "#ef8f7e";
@@ -49,6 +49,13 @@ export const MOTIONS = {
       head: { y: [[0, 0], [0.24, 6, EIO], [0.36, -16, EI], [0.56, 3, EO], [0.74, 0, EIO]], rotation: [[0, 0], [0.24, 4, EIO], [0.36, -6, EI], [0.6, 0, EO]] },
       eyes: { sy: [[0, 0], [0.22, -0.6, EIO], [0.3, 0.7, EO], [0.9, 0.45, EIO]], sx: [[0, 0], [0.3, 0.5, EO], [0.9, 0.35, EIO]] },
       armF: { rotation: [[0, 0], [0.22, 12, EIO], [0.4, -150, EO], [0.58, -128, EIO], [0.9, -134, EIO]] }, armB: { rotation: [[0, 0], [0.22, -12, EIO], [0.42, 150, EO], [0.6, 128, EIO], [0.9, 134, EIO]] } } },
+  impact: { about: "an anime hit (1s, timed on even frames so it reads on twos): a wind-up back, a smear drawing mid-strike (stretched along its travel), a squash on contact, then a recoil, a hold and a settle; the target is knocked back. size 1 = a 160px strike toward +x, -1 toward -x. It adds an editable Impact flash at the hit: a white frame with black speed lines, shown for 2 frames, once (never for someone who prefers reduced motion; don't repeat it more than twice a second). roles: striker (the fist, cue or ball that moves), target (optional)",
+    len: 1, even: ["sx", "sy"], hit: 12 / 24,
+    tracks: { striker: { x: [[0, 0], [6 / 24, -28, EO], [8 / 24, -30, "linear"], [12 / 24, 160, "linear"], [15 / 24, 148, EO], [24 / 24, 150, EIO]],
+      sx: [[0, 0], [6 / 24, -0.1, EO], [8 / 24, -0.12, "linear"], [10 / 24, 0.8, EI], [12 / 24, -0.2, "linear"], [15 / 24, 0.05, EO], [20 / 24, 0, EIO]],
+      sy: [[0, 0], [6 / 24, 0.08, EO], [8 / 24, 0.1, "linear"], [10 / 24, -0.35, EI], [12 / 24, 0.18, "linear"], [15 / 24, -0.03, EO], [20 / 24, 0, EIO]] },
+      target: { x: [[0, 0], [12 / 24, 0, "linear"], [15 / 24, 56, EO], [24 / 24, 64, EO]], rotation: [[0, 0], [12 / 24, 0, "linear"], [15 / 24, 10, EO], [24 / 24, 5, EIO]],
+        sx: [[0, 0], [12 / 24, 0, "linear"], [14 / 24, -0.22, "linear"], [16 / 24, 0.06, EO], [22 / 24, 0, EIO]], sy: [[0, 0], [12 / 24, 0, "linear"], [14 / 24, 0.18, "linear"], [16 / 24, -0.04, EO], [22 / 24, 0, EIO]] } } },
   idle: { about: "breathing (2s loop): the body swells a little and the head sways, a beat behind. roles: body, head", len: 2, cycle: true,
     tracks: { body: { sy: [[0, 0], [1, 0.025, EIO], [2, 0, EIO]] }, head: { rotation: [[0, 0], [0.25, 0, EIO], [1.25, -2.5, EIO], [2, 0, EIO]] } } },
 };
@@ -67,13 +74,29 @@ export function applyMotion(doc, name, roles, t0 = 0, size = 1) {
         const base = at(Ly, p, t0) ?? 1, old = (Ly.keys[p] ?? []).filter((k) => k.t < t0 - 1e-3 || k.t > end + 1e-3), out = [];
         for (let r = 0; r < reps; r++) for (const [t, v, ease] of keys) {
           const T = +(t0 + r * M.len + t).toFixed(3);
-          if (T <= end + 1e-3 && !(r && t === 0)) out.push({ t: T, value: p === "opacity" ? clamp(base + v * Math.abs(size), 0, 1) : +(base + v * size).toFixed(3), ease: ease ?? EIO });
+          if (T <= end + 1e-3 && !(r && t === 0)) out.push({ t: T, value: p === "opacity" ? clamp(base + v * Math.abs(size), 0, 1) : +(base + v * (M.even?.includes(p) ? Math.abs(size) : size)).toFixed(3), ease: ease ?? EIO });
         }
         Ly.keys[p] = [...old, ...out].sort((a, b) => a.t - b.t);
       }
     }
   }
+  if (M.hit !== undefined) flash(doc, roles, t0 + M.hit, size);
   return doc;
+}
+
+// The impact frame: a white flash with black speed lines from the hit, for 2 frames, under the striker and target so they read against it.
+function flash(doc, roles, t, size) {
+  const S = doc.layers.find((x) => x.id === [roles.striker].flat()[0]), Tg = doc.layers.find((x) => x.id === [roles.target ?? []].flat()[0]);
+  const top = (L) => { for (let n = 0; L?.parent && n < 30; n++) L = doc.layers.find((x) => x.id === L.parent) ?? L; return L; }, m = Tg ? matrix(doc, Tg, t) : null;
+  const [x, y] = m ? [m[4], m[5]] : ((q) => [q[4] + 160 * size, q[5]])(matrix(doc, S, t)), far = 2 * Math.max(doc.w, doc.h), f = (v) => +v.toFixed(1);
+  const lines = [...Array(28).keys()].map((i) => { const a = (i / 28) * 2 * Math.PI + ((i * 37) % 7) * 0.02, r0 = 70 + ((i * 53) % 5) * 14; return `M ${f(r0 * Math.cos(a))} ${f(r0 * Math.sin(a))} L ${f(far * Math.cos(a))} ${f(far * Math.sin(a))}`; }).join(" ");
+  // a touch early, so a held frame (on twos) that lands on the hit already shows it
+  const id = "flash" + uid(), on = +(t - 0.002).toFixed(4), off = +(t + 2 / 24 - 0.002).toFixed(4);
+  const G = layer("group", { id, name: "Impact flash", x: f(x), y: f(y), opacity: 0, flash: true, keys: { opacity: [{ t: 0, value: 0, ease: "linear" }, { t: on, value: 1, ease: "steps(1)" }, { t: off, value: 0, ease: "steps(1)" }] } });
+  const kids = [layer("rect", { id: id + "-bg", name: "Flash", parent: id, x: 0, y: 0, w: 3 * far, h: 3 * far, fill: "#ffffff", strokeWidth: 0, flash: true }),
+    layer("path", { id: id + "-lines", name: "Speed lines", parent: id, x: 0, y: 0, d: lines, fillType: "none", stroke: "#111111", strokeWidth: 7, flash: true })];
+  const under = Math.min(...[S, Tg].filter(Boolean).map((L) => doc.layers.indexOf(top(L))));
+  doc.layers.splice(Number.isFinite(under) ? under : doc.layers.length, 0, G, ...kids);
 }
 
 // ---- the example scenes ----

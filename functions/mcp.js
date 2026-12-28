@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { filmOrder, FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -49,10 +49,11 @@ async function filmstrip(doc, frames, cellW, crop, mark = []) {
   let body = "";
   frames.forEach((f, i) => {
     const x = (i % cols) * (cellW + gap), y = Math.floor(i / cols) * (ch + lab + gap), D0 = cut.get(f.doc ?? doc);
-    body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${[i + 1, f.label && esc(f.label), !f.ghosts && `t=${f.t.toFixed(2)}s`].filter(Boolean).join(" · ")}</text>`;
+    body += `<text x="${x + 2}" y="${y + 16}" font-family="Inter" font-size="14" fill="#555">${[i + 1, f.label && esc(f.label), !f.ghosts && !f.shot && `t=${f.t.toFixed(2)}s`].filter(Boolean).join(" · ")}</text>`;
     // cropped, the background covers just the crop: resvg traps ("unreachable") on a zoomed-in full-frame rect under a translucent layer
-    const bg = crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>` : `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`;
-    body += cell(x, y + lab, cellW, ch, `${vx} ${vy} ${vw} ${vh}`, bg + (f.ghosts ? ghostSvg(D0, f.ghosts, f.t, [vx, vy, vw, vh], s) : frameSvg(D0, f.t, false) + marks(D0, mark, f.t, s, [vx, vy, vw, vh])));
+    // a film's shot can be another size: it's fitted into the cell
+    const F0 = f.doc ?? doc, bg = crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>` : `<rect width="${F0.w}" height="${F0.h}" fill="${F0.bg}"/>`;
+    body += cell(x, y + lab, cellW, ch, crop ? `${vx} ${vy} ${vw} ${vh}` : `0 0 ${F0.w} ${F0.h}`, bg + (f.ghosts ? ghostSvg(D0, f.ghosts, f.t, [vx, vy, vw, vh], s) : frameSvg(D0, f.t, false) + marks(D0, mark, f.t, s, [vx, vy, vw, vh])));
   });
   const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
@@ -205,7 +206,12 @@ async function save(env, row, doc) { // the database keeps the doc before as an 
 const PLAIN = { ...Object.fromEntries(["z", "rotation", "rx", "ry", "scale", "sx", "sy", "px", "py", "opacity", "stroke", "strokeWidth", "fillType", "fill2", "angle", "gx", "gy", "blur", "radius", "parent"].map((p) => [p, layer("rect")[p]])), hidden: false, lineHeight: 1.2, letterSpacing: 0, wrap: false };
 const lean = (L) => Object.fromEntries(Object.entries({ ...L, ...(L.src !== undefined && { src: "(image)" }) }).filter(([k, v]) => v !== PLAIN[k] && !(k === "keys" && !Object.keys(v).length)));
 const BIG = 40000; // characters: about what an agent's client takes in one answer
-const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, loop: d.loop, background: d.bg, ...(d.colors && { colors: d.colors }),
+// a page's frames as a film, in play order
+async function filmOf(env, uid, scene) {
+  const row = await load(env, uid, scene), [{ page_id: pg } = {}] = await db(env, `scenes?id=eq.${row.id}&select=page_id`);
+  return filmOrder(await db(env, `scenes?page_id=eq.${pg}&user_id=eq.${uid}&select=id,name,bx,by,share,doc`)).map((r) => ({ ...r, doc: clean(r.doc) ?? demo() }));
+}
+const view = (row, d = row.doc) => ({ scene: row.id, name: row.name, canvas: `${d.w}×${d.h}`, duration: d.duration, ...(d.on && { on: d.on }), loop: d.loop, background: d.bg, ...(d.colors && { colors: d.colors }),
   ...(d.components && { components: Object.fromEntries(Object.entries(d.components).map(([id, c]) => [id, { name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) }])) }),
   left_out: { note: "a layer's values that are these, and empty keys", ...PLAIN }, layers_bottom_to_top: d.layers.map(lean) });
 const outline = (d) => d.layers.map((L) => `${L.id} (${L.type}${L.name !== L.id && L.name !== L.type ? `: ${L.name}` : ""}) at ${r2(L.x)},${r2(L.y)}${L.parent ? ` in ${L.parent}` : ""}${Object.keys(L.keys).length ? `, animates ${Object.keys(L.keys).join(" ")}` : ""}${L.hidden ? ", hidden" : ""}`);
@@ -338,7 +344,7 @@ const COLOR = { type: "string", pattern: "^#[0-9a-fA-F]{6}$" };
 // What each prop means is in guide("layers"); the schema only types them, so it stays small in every tool list.
 const LAYER_PROPS = { type: "object", additionalProperties: false, properties: {
   name: { type: "string" }, x: { type: "number" }, y: { type: "number" }, z: { type: "number" }, rx: { type: "number" }, ry: { type: "number" }, w: { type: "number" }, h: { type: "number" }, rotation: { type: "number" },
-  scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" },
+  scale: { type: "number" }, sx: { type: "number" }, sy: { type: "number" }, on: { type: "integer", enum: [0, 1, 2, 3], description: "drawings: 2 on twos, 3 on threes (each held that many frames, like anime), 1 smooth (a camera in a scene on twos), 0 as the scene. Its parts follow it" },
   px: { type: "number" }, py: { type: "number" }, opacity: { type: "number", minimum: 0, maximum: 1 }, fill: COLOR, stroke: COLOR, strokeWidth: { type: "number", minimum: 0 },
   trimStart: { type: "number", minimum: 0, maximum: 1, description: "rect, ellipse, path: where the stroke starts along its outline (0-1); key it with trimEnd so a line draws itself" }, trimEnd: { type: "number", minimum: 0, maximum: 1, description: "where the stroke ends (0-1, default 1)" },
   textAnim: { type: "array", maxItems: 2, description: "text: an entrance (dir in) and/or an exit (dir out) by letter, word or line; the text stays one editable layer. [] removes it. guide keys", items: { type: "object", additionalProperties: false, properties: {
@@ -365,7 +371,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const RO = { readOnlyHint: true };
 const text = (x) => [{ type: "text", text: typeof x === "string" ? x : JSON.stringify(x) }];
 const check = (p, v) => {
-  if (p === "textAnim" ? !Array.isArray(v) : p === "radii" ? !(Array.isArray(v) && (!v.length || (v.length === 4 && v.every((x) => Number.isFinite(x) && x >= 0)))) : p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
+  if (p === "on" ? ![0, 1, 2, 3].includes(v) : p === "textAnim" ? !Array.isArray(v) : p === "radii" ? !(Array.isArray(v) && (!v.length || (v.length === 4 && v.every((x) => Number.isFinite(x) && x >= 0)))) : p === "fill" || p === "stroke" || p === "fill2" ? !HEX.test(v) : p === "d" ? !PATH.test(v) : p === "fillType" ? !FILL_TYPES.includes(v)
     : p === "text" || p === "name" || p === "parent" || p === "font" || p === "component" ? typeof v !== "string" : p === "overrides" ? typeof v !== "object" || !v : p === "flow" ? ![...FLOWS, ""].includes(v) : p === "flowAlign" ? !["start", "center", "end"].includes(v) : p === "hidden" || p === "wrap" || p === "fixed" || p === "clip" || p === "free" || p === "fillVar" || p === "strokeVar" ? !(v === "" || VAR.test(v)) : p === "fixW" || p === "fixH" || p === "growCenter" ? typeof v !== "boolean" : p === "align" ? !ALIGNS.includes(v) : !Number.isFinite(v)) throw new Error(`Bad value for ${p}: ${JSON.stringify(v)}`);
 };
 const parentOk = (d, L) => { // clean() would quietly drop a bad parent: say so instead
@@ -397,9 +403,17 @@ export const TOOLS = [
       return text({ ...rest, layers_bottom_to_top: outline(a.layer ? { layers: d.layers.filter(under) } : d), note: "Too big to send in full, so this is an outline: pass layer to get one layer and its parts with every value." });
     } },
   { name: "render_frames", description: "See the animation: frames rendered into one filmstrip image, labelled with their times. Default: 8 frames evenly over the loop. Every editing tool already answers with a picture of its result; use this for more frames, other times or full size.",
-    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, size: { type: "number", minimum: 8, maximum: 400, description: "with layer: draw the part at the size it's used, its longer side this many px (a logo in a 26px nav: does it still read?)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" } }), annotations: RO,
+    inputSchema: obj({ scene: SCENE, times: { type: "array", items: { type: "number" }, maxItems: 12, description: "seconds; default 8 evenly spaced" }, large: { type: "boolean", description: "full-size frames (up to 4)" }, layer: { type: "string", description: "show just this part (cropped to it)" }, size: { type: "number", minimum: 8, maximum: 400, description: "with layer: draw the part at the size it's used, its longer side this many px (a logo in a 26px nav: does it still read?)" }, page: { type: "boolean", description: "a scrolling page (ch): the whole page as laid out, without the camera's scroll" }, film: { type: "boolean", description: "the page as a film: its frames in play order (left to right on the board), each a shot played once, cut to the next; frames across the whole film (times: film seconds)" } }), annotations: RO,
     run: async (a, { env, uid }) => {
       let { doc } = await load(env, uid, a.scene);
+      if (a.film) {
+        const shots = await filmOf(env, uid, a.scene), end = shots.reduce((s, x) => s + x.doc.duration, 0), n = a.large ? 4 : 12;
+        const times = (a.times?.length ? a.times : [...Array(n).keys()].map((i) => +((i * end) / (n - 1)).toFixed(2))).slice(0, n).map((t) => clamp(+t || 0, 0, end));
+        const place = (t) => { let i = 0; while (i < shots.length - 1 && t >= shots[i].doc.duration) (t -= shots[i].doc.duration), i++; return { t: Math.min(t, shots[i].doc.duration), doc: shots[i].doc, i, shot: true }; };
+        const frames = times.map((t) => { const f = place(t); return { ...f, label: `${+t.toFixed(2)}s · shot ${f.i + 1}, ${+f.t.toFixed(2)}s` }; });
+        await Promise.all(shots.map((x) => loadFonts(expand(x.doc), getFont)));
+        return [{ type: "image", data: await filmstrip(shots[0].doc, frames, a.large ? 640 : 320), mimeType: "image/png" }, ...text({ film: `${+end.toFixed(2)}s, ${shots.length} shots, hard cuts; each shot plays once (a looping one for one cycle)`, order: shots.map((x, i) => ({ shot: i + 1, scene: x.id, name: x.name, from: +shots.slice(0, i).reduce((s, y) => s + y.doc.duration, 0).toFixed(2), duration: x.doc.duration, size: `${x.doc.w}×${x.doc.h}` })), note: "Reorder with arrange_frames order. Shots of another size are fitted into the first one's frame, on their own background." })];
+      }
       if (a.page && doc.ch > doc.h) doc = { ...doc, flat: true, h: doc.ch };
       const times = (a.times?.length ? a.times : evenly(doc, a.large ? 4 : 8)).slice(0, a.large ? 4 : 12).map((t) => clamp(+t || 0, 0, doc.duration));
       const F = await focusOf(doc, a.layer, times);
@@ -690,7 +704,7 @@ export const TOOLS = [
       return brief(row, await save(env, row, { ...row.doc, layers: ls }));
     } },
   { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background; w/h, the canvas size in px (100-2000; a screen for UI work: phone 390×844, tablet 834×1194, desktop 1440×900; layers keep their positions); ch: a scrolling page's full height (px, taller than h, up to 20000; 0 removes it): lay the page out down to ch, scroll it with a camera's y keys (y = h/2 shows the top, ch - h/2 the bottom), and set the nav fixed to keep it on screen; ui: true for website or app motion (critiques then judge it as UI). retime: true stretches every keyframe to the new duration.",
-    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ch: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" } }),
+    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ch: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" }, on: { type: "integer", enum: [1, 2, 3], description: "drawings: 1 smooth, 2 on twos (each held 2 frames of 24, like anime), 3 on threes; a layer's own on wins" } }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       if (a.background !== undefined) check("fill", a.background), (d.bg = a.background);
@@ -699,6 +713,7 @@ export const TOOLS = [
       if (a.h) d.h = a.h;
       if (a.ch !== undefined) a.ch > (d.h ?? 400) ? (d.ch = a.ch) : delete d.ch;
       if (a.ui !== undefined) a.ui ? (d.ui = true) : delete d.ui;
+      if (a.on !== undefined) a.on > 1 ? (d.on = a.on) : delete d.on;
       if (a.duration !== undefined) {
         const nd = clamp(+a.duration || d.duration, 0.2, 20);
         if (a.retime) for (const L of d.layers) for (const p in L.keys) for (const k of L.keys[p]) k.t = +((k.t * nd) / d.duration).toFixed(3);
@@ -781,13 +796,16 @@ export const TOOLS = [
       const parts = doc.layers.filter((L) => !["camera", "group", "instance"].includes(L.type) && !L.hidden), out = { seam: [], pops: [], cutOff: [], fast: [] }, r1 = (v) => Math.round(v * 10) / 10;
       const where = (L, t) => { const m = matrix(doc, L, t), b = box(L, t, ...(L.type === "text" ? [L.w, L.size * 1.2] : [L.w, L.h])); const c = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]].map(([u, v]) => apply(m, u, v)); return { x: m[4], y: m[5], o: alpha(doc, L, t), c }; };
       for (const L of parts) {
+        // on twos: read at its drawings (a jump from one to the next is the hold, not a pop)
+        const step = L.hold > 1 ? L.hold / 24 : 1 / fps, m = Math.max(2, Math.round(d0.duration / step)), ts = [...Array(m + 1).keys()].map((k) => (k * d0.duration) / m), n = m;
         const S = ts.map((t) => where(L, t)), name = L.of ? `${doc.layers.find((x) => x.id === L.of)?.name ?? L.of} › ${L.name}` : L.name;
         if (d0.loop) { const A = S[0], B = S[n], j = Math.hypot(A.x - B.x, A.y - B.y); if (j > 1.5 || Math.abs(A.o - B.o) > 0.1) out.seam.push({ layer: name, jumpPx: r1(j), opacity: [r1(B.o), r1(A.o)] }); }
         let worst = null, fast = 0;
         for (let k = 1; k <= n; k++) {
           const v = Math.hypot(S[k].x - S[k - 1].x, S[k].y - S[k - 1].y), prev = k > 1 ? Math.hypot(S[k - 1].x - S[k - 2].x, S[k - 1].y - S[k - 2].y) : v, next = k < n ? Math.hypot(S[k + 1].x - S[k].x, S[k + 1].y - S[k].y) : v;
           if (v > 30 && v > 4 * Math.max(prev, next, 2) && (!worst || v > worst.px)) worst = { t: r1(ts[k]), px: r1(v) };
-          fast = Math.max(fast, v * 2); // px per 30 fps frame
+          // px per 30 fps frame
+          fast = Math.max(fast, (v * n) / (d0.duration * 30));
         }
         if (worst) out.pops.push({ layer: name, at: worst.t, jumpPx: worst.px });
         if (fast > 80) out.fast.push({ layer: name, pxPerFrameAt30fps: Math.round(fast) });
@@ -832,8 +850,13 @@ export const TOOLS = [
       }
       return text({ colors: (await load(env, uid, row.id)).doc.colors ?? {}, frames: rows.length, repainted: painted });
     } },
-  { name: "share_link", description: "Publish the scene: a link anyone can watch (no account), always playing its latest version. unpublish: true takes the link down (it stops working). The user can also do both from Share in the editor.", inputSchema: obj({ scene: SCENE, unpublish: { type: "boolean" } }),
+  { name: "share_link", description: "Publish the scene: a link anyone can watch (no account), always playing its latest version. unpublish: true takes the link down (it stops working). film: true publishes every frame on the scene's page and gives one link that plays them as a film, in board order. The user can also do these from Share in the editor.", inputSchema: obj({ scene: SCENE, unpublish: { type: "boolean" }, film: { type: "boolean" } }),
     run: async (a, { env, uid, origin }) => {
+      if (a.film && !a.unpublish) {
+        const shots = await filmOf(env, uid, a.scene), slugs = [];
+        for (const x of shots) { const slug = x.share ?? [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join(""); if (!x.share) await db(env, `scenes?id=eq.${x.id}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ share: slug }) }); slugs.push(slug); }
+        return text(`${origin}/s/${slugs.join("-")} (published: ${shots.length} shots, each its latest version, in this order; a frame added later isn't in it, so share again for a new link)`);
+      }
       const row = await load(env, uid, a.scene), [{ share } = {}] = await db(env, `scenes?id=eq.${row.id}&select=share`);
       if (a.unpublish) return await db(env, `scenes?id=eq.${row.id}`, { method: "PATCH", body: JSON.stringify({ share: null }) }), text(share ? "Unpublished: the link no longer works." : "It wasn't published.");
       const slug = share ?? [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");

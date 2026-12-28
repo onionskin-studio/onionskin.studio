@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { ColorInput, KeyButton, LiveInput } from "./fields";
 import { useRef } from "react";
 
-const GROUPS = [["Layer", ["name", "parent", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "trimStart", "trimEnd", "radius", "blur", "lens"]], ["Auto layout", ["flow", "gap", "pad", "padY", "flowAlign", "fixW", "fixH", "growCenter", "free"]]];
+const GROUPS = [["Layer", ["name", "parent", "on", "fixed", "clip", "d"]], ["Text", ["text", "font", "weight", "size", "lineHeight", "letterSpacing", "align", "wrap"]], ["Transform", ["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry", "z", "px", "py", "opacity"]], ["Appearance", ["fillType", "fill", "fill2", "angle", "stroke", "strokeWidth", "trimStart", "trimEnd", "radius", "blur", "lens"]], ["Auto layout", ["flow", "gap", "pad", "padY", "flowAlign", "fixW", "fixH", "growCenter", "free"]]];
 const UNIT = new Set(["opacity", "trimStart", "trimEnd"]); // 0 to 1
 const PAIRS = new Set(["x", "y", "w", "h", "rotation", "scale", "sx", "sy", "rx", "ry"]); // short numbers sit two to a row
 const SHORT = { x: "X", y: "Y", w: "W", h: "H", rotation: "°", scale: "×", sx: "↔", sy: "↕" };
@@ -57,6 +57,7 @@ function Field({ s, L, f }) {
     const ws = E.FAMILIES[L.font ?? "Inter"] ? E.weightsOf(L.font ?? "Inter") : (s.doc.fonts ?? []).filter((f) => f.family === L.font).map((f) => f.weight);
     control = <Pick label={label} value={L.weight ?? 700} set={set} items={[...new Set([...ws, L.weight ?? 700])].sort((a, b) => a - b).map((w) => [w, `${w}${{ 400: " Regular", 500: " Medium", 600: " Semibold", 700: " Bold" }[w] ?? ""}`])} />;
   }
+  else if (p === "on") control = <Pick label="Drawings: as the scene, smooth, or held for 2 or 3 frames" value={L.on ?? NONE} set={(x) => set(x === NONE ? undefined : +x)} items={[[NONE, "As the scene"], [1, "Smooth"], [2, "On twos"], [3, "On threes"]]} />;
   else if (p === "flow") control = <Pick label="Auto layout direction" value={L.flow || NONE} set={(x) => set(x === NONE ? "" : x)} items={[[NONE, "Off"], ["row", "Row →"], ["col", "Column ↓"]]} />;
   else if (p === "flowAlign") control = <Pick label="Align items" value={L.flowAlign ?? "center"} set={set} items={[["start", L.flow === "row" ? "Top" : "Left"], ["center", "Centre"], ["end", L.flow === "row" ? "Bottom" : "Right"]]} />;
   else if (p === "align") control = <Pick label={label} value={L.align ?? "center"} set={set} items={E.ALIGNS.map((a) => [a, ALIGN[a]])} />;

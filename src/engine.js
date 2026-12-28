@@ -50,16 +50,17 @@ function shape(L, t, D = doc) { // rect, ellipse and path as one Path2D in the l
 export const pageView = () => !playing && !viewer && doc.ch > doc.h;
 export const viewH = () => (pageView() ? doc.ch : doc.h);
 const ED = () => (pageView() ? { ...doc, flat: true } : doc);
-function draw(g, t, s = 1, ghost) {
+// d0: another doc (a film's next shot, in a video)
+function draw(g, t, s = 1, ghost, d0 = doc) {
   g.setTransform(s, 0, 0, s, 0, 0);
-  const D = expand(g.canvas === cv ? ED() : doc); // instances drawn as their component's layers
-  if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h); // instances drawn as their component's layers
-  const list = order(D, t);
+  const D = expand(g.canvas === cv ? ED() : d0); // instances drawn as their component's layers
+  if (!ghost) (g.fillStyle = d0.bg), g.fillRect(0, 0, d0.w, D.flat ? d0.ch : d0.h); // instances drawn as their component's layers
+  const calm = playing && matchMedia("(prefers-reduced-motion: reduce)").matches, list = order(D, t).filter((L) => !(calm && L.flash)); // an impact flash: never for someone who prefers reduced motion
   list.forEach((L, k) => {
     if (L.lens > 1 && (D.flat || !offFrame(D, L, t))) { // the lens: what's drawn before it again, enlarged about its centre and cropped to it
       const m = matrix(D, L, t), N = L.lens, b = g.getTransform();
       g.save(), g.transform(...m), g.clip(shape(L, t, D)), g.setTransform(b), g.translate(m[4], m[5]), g.scale(N, N), g.translate(-m[4], -m[5]);
-      if (!ghost) (g.fillStyle = doc.bg), g.fillRect(0, 0, doc.w, D.flat ? doc.ch : doc.h);
+      if (!ghost) (g.fillStyle = d0.bg), g.fillRect(0, 0, d0.w, D.flat ? d0.ch : d0.h);
       list.slice(0, k).forEach(one), g.restore();
     }
     one(L);
@@ -75,7 +76,7 @@ function draw(g, t, s = 1, ghost) {
     (g.fillStyle = at(L, "fill", t)), (g.strokeStyle = at(L, "stroke", t)), (g.lineWidth = L.strokeWidth), (g.lineJoin = g.lineCap = "round");
     if (L.type === "text") {
       const TP = textParts(D, L, t), a = g.globalAlpha;
-      for (const P of TP && !TP.rest ? TP.parts : [{ d: layoutText(doc, L).d }]) { // animated text: each letter, word or line moved, faded and blurred on its own
+      for (const P of TP && !TP.rest ? TP.parts : [{ d: layoutText(d0, L).d }]) { // animated text: each letter, word or line moved, faded and blurred on its own
         const p = path2d(P.d);
         if (P.m) g.save(), g.transform(...P.m), (g.globalAlpha = a * P.o), P.blur > 0 && (g.filter = `blur(${Math.hypot(L.blur, P.blur * Math.sqrt(Math.abs(P.m[0] * P.m[3] - P.m[1] * P.m[2]))) * px}px)`);
         if (L.fillType !== "none") g.fill(p);
@@ -567,7 +568,7 @@ export const componentFromSelection = () => { const L = more.length ? group() : 
 export const ONLY = { text: (L) => L.type === "text", box: (L) => (!L.flow || L.fixH) && !["text", "path", "camera", "instance", "group"].includes(L.type), drawn: (L) => L.type !== "camera", width: (L) => (L.type === "text" ? L.wrap : (!L.flow || L.fixW) && !["path", "camera", "instance", "group"].includes(L.type)),
   flows: (L) => ["rect", "group"].includes(L.type), flowing: (L) => !!L.flow, hugs: (L) => !!L.flow || L.type === "instance", inflow: (L) => !!doc.layers.find((P) => P.id === L.parent)?.flow, path: (L) => L.type === "path", rect: (L) => L.type === "rect",
   nonimage: (L) => !["image", "camera", "instance", "group"].includes(L.type), instance: (L) => L.type === "instance", camera: (L) => !L.parent && L.type !== "camera" && doc.layers.some((x) => x.type === "camera" && !x.parent), shape: (L) => ["rect", "ellipse", "path"].includes(L.type), linear: (L) => L.fillType === "linear", grad: (L) => ["linear", "radial"].includes(L.fillType) && L.type !== "text" };
-export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
+export const FIELDS = [["name", "Name", "text"], ["parent", "Attached to", "select"], ["on", "Drawings", "select"], ["text", "Text", "textarea", "text"], ["font", "Font", "select", "text"], ["weight", "Weight", "select", "text"], ["size", "Font size", "number", "text"],
   ["lineHeight", "Line height", "number", "text"], ["letterSpacing", "Letter spacing", "number", "text"], ["align", "Align", "select", "text"], ["wrap", "Wrap to width", "check", "text"], ["d", "Path", "text", "path"], ["x", "X", "number"], ["y", "Y", "number"],
   ["w", "Width", "number", "width"], ["h", "Height", "number", "box"], ["radius", "Corner radius", "number", "rect"], ["z", "Depth Z", "number"], ["rotation", "Rotation °", "number"], ["rx", "Tilt X °", "number"], ["ry", "Tilt Y °", "number"], ["scale", "Scale", "number"], ["sx", "Stretch X", "number", "drawn"], ["sy", "Stretch Y", "number", "drawn"],
   ["px", "Pivot X", "number", "drawn"], ["py", "Pivot Y", "number", "drawn"], ["opacity", "Opacity", "number", "drawn"],
@@ -647,6 +648,8 @@ export const setFrame = (k, v) => { // the frame panel: w, h (100–2000 px), ba
   if (!Number.isFinite(v)) return;
   snap("size" + k), (doc[k] = Math.round(clamp(v, 100, 2000))), changed();
 };
+// on twos or threes: the scene's drawings held for 2 or 3 frames (1: smooth)
+export const setHold = (v) => (snap(), v > 1 ? (doc.on = v) : delete doc.on, changed());
 export const setLoop = (on) => (snap(), (doc.loop = on), changed());
 export const setOnion = (on) => ((onion = on), paint(), notify());
 export const setEase = (e) => { if (!selKey || !easeOf(e)) return toast("That isn't a valid cubic-bezier"); snap(), (selKey.k.ease = e), changed(); };
@@ -669,12 +672,15 @@ export function delKey() {
 }
 // ---- playback ----
 let raf = 0, last = 0, played = false; // played: through to the end, at least once
+let film = null, shot = 0; // a page played as a film: its frames' docs in board order, each once
+const toShot = (i) => { (shot = i), (doc = film[i]), rebuild(), fit(); };
 function play() {
   if (playing) return pause();
-  if (!doc.loop && T >= doc.duration) T = 0;
+  if (!doc.loop && T >= doc.duration) (T = 0), film && shot && toShot(0);
   (playing = true), fitIfLost(), (last = performance.now()), notify();
   const step = (now) => {
     T += Math.min(now - last, 250) / 1000, (last = now); // capped: a tab opened or left in the background carries on where it was
+    if (T >= doc.duration && film && shot < film.length - 1) (T -= doc.duration), toShot(shot + 1);
     if (T >= doc.duration) (played = true), doc.loop ? (T %= doc.duration) : ((T = doc.duration), pause());
     paint(), notify();
     if (playing) raf = requestAnimationFrame(step);
@@ -788,21 +794,36 @@ export const exportSvg = async () => { // the frame at the playhead, as vector
   const svg = svgOf(doc, T);
   download(new Blob([svg], { type: "image/svg+xml" }), `onionskin-${T.toFixed(2)}s.svg`);
 };
-export const exportVideo = async () => {
-  await fontsLoaded();
+export const exportVideo = async (asFilm) => {
+  const shots = asFilm === true ? framesOf(pageOf()).map((r) => (r.id === sceneId ? doc : board[r.id])).filter(Boolean) : [doc], end = shots.reduce((a, d) => a + d.duration, 0);
+  await Promise.all(shots.map((d) => fontsLoaded(d)));
   const type = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
   if (!type) throw new Error("This browser can't record video; try Export GIF");
   pause();
-  const c = document.createElement("canvas"), gg = c.getContext("2d"), chunks = [];
-  (c.width = doc.w * 2), (c.height = doc.h * 2), draw(gg, 0, 2);
+  const c = document.createElement("canvas"), gg = c.getContext("2d"), chunks = [], o = document.createElement("canvas"), og = o.getContext("2d");
+  const frame = (t) => { // the shot playing at t, drawn at its own size and fitted in
+    let i = 0; while (i < shots.length - 1 && t >= shots[i].duration) (t -= shots[i].duration), i++;
+    const d = shots[i], z = Math.min(c.width / d.w, c.height / d.h);
+    if (shots.length === 1) return draw(gg, Math.min(t, d.duration), 2);
+    (o.width = d.w * 2), (o.height = d.h * 2), draw(og, Math.min(t, d.duration), 2, undefined, d);
+    gg.setTransform(1, 0, 0, 1, 0, 0), (gg.fillStyle = d.bg), gg.fillRect(0, 0, c.width, c.height), gg.drawImage(o, (c.width - d.w * z) / 2, (c.height - d.h * z) / 2, d.w * z, d.h * z);
+  };
+  (c.width = shots[0].w * 2), (c.height = shots[0].h * 2), frame(0);
   const rec = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 6e6 }), done = new Promise((r) => (rec.onstop = r));
   (rec.ondataavailable = (ev) => chunks.push(ev.data)), rec.start();
   const t0 = performance.now();
-  await new Promise((res) => { const step = () => { const t = (performance.now() - t0) / 1000; draw(gg, Math.min(t, doc.duration), 2); t < doc.duration ? requestAnimationFrame(step) : res(); }; requestAnimationFrame(step); });
+  await new Promise((res) => { const step = () => { const t = (performance.now() - t0) / 1000; frame(Math.min(t, end)); t < end ? requestAnimationFrame(step) : res(); }; requestAnimationFrame(step); });
   rec.stop(), await done;
   download(new Blob(chunks, { type }), `onionskin.${type.includes("mp4") ? "mp4" : "webm"}`);
 };
 const b64url = (b) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+export const publishFilm = async () => {
+  const list = framesOf(pageOf()), todo = list.filter((r) => !r.share);
+  if (todo.length && !(await sure(`Publish all ${list.length} frames on this page as one film? Anyone with the link can watch them, each at its latest version.`, { ok: "Publish" }))) return;
+  for (const r of todo) { const share = [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join(""), { error } = await sb.from("scenes").update({ share }).eq("id", r.id); if (error) return toast(error.message); r.share = share; }
+  await listScenes(), copy(`${location.origin}/s/${list.map((r) => r.share).join("-")}`, "Film link copied: it plays the page's frames in order");
+};
+export const playPage = () => location.assign("/app?film=" + pageOf()?.id);
 export const shareUrl = (r) => `${location.origin}/s/${r.share}`;
 const copy = async (url, msg) => { try { await navigator.clipboard.writeText(url), toast(msg); } catch { askFor("Copy this link", url, { ok: "Done" }); } };
 export const publish = async (id = sceneId) => { // a link that plays this scene's latest version, until unpublished
@@ -834,7 +855,8 @@ export const unpublish = async (id = sceneId) => {
   const { error } = await sb.from("scenes").update({ share: null }).eq("id", id);
   error ? toast(error.message) : (await listScenes(), toast("Unpublished: the link no longer works"));
 };
-const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+/.exec(location.pathname)?.[0] ?? ""; // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone, whatever a chat app left on its end (a full stop, **)
+const filmPage = /^[0-9a-f-]{36}$/.exec(new URLSearchParams(location.search).get("film") ?? "")?.[0];
+const opened = location.hash.startsWith("#d=") ? location.hash : /^\/s\/[a-z0-9]+(?:-[a-z0-9]+)*/.exec(location.pathname)?.[0] ?? (filmPage ? "/film" : ""); // a share link (/s/<id>, or an old #d= snapshot): it plays in the viewer, for anyone, whatever a chat app left on its end (a full stop, **)
 const making = /^[a-z0-9]{8,24}$/.exec(new URLSearchParams(location.search).get("make") ?? "")?.[0]; // /app?make=<share slug>: making a card like that one (in the address, so it survives an email sign-in link opening in another tab or browser)
 const starting = location.pathname === "/start"; // the steps for making something with your own AI: open to anyone, and where new accounts land
 if (starting) localStorage.setItem("onion:started", "1");
@@ -842,6 +864,16 @@ const shareHash = opened || (making ? "/s/" + making : sessionStorage.getItem("r
 sessionStorage.removeItem("remix");
 let mineShared = null, link = null; // mineShared: remixing your own link opens the scene itself; link: what the viewer shows ({ name, mine, gone }), once loaded
 async function fromLink() {
+  const slugs = /^\/s\/([a-z0-9]+(?:-[a-z0-9]+)+)$/.exec(shareHash)?.[1].split("-").slice(0, 40);
+  if (slugs || (filmPage && shareHash === "/film")) {
+    const rows = slugs ? await Promise.all(slugs.map((slug) => sb.rpc("shared_scene", { slug }).then((x) => x.data?.[0]))) : (await sb.from("scenes").select("id,name,doc,bx,by").eq("page_id", filmPage)).data?.sort((p, q) => p.bx - q.bx || p.by - q.by) ?? [];
+    const ok = rows.filter((r) => clean(r?.doc));
+    film = ok.map((r) => ({ ...clean(r.doc), loop: false })); // a looping shot plays once, then the cut
+    if (!film.length) return (film = null), (doc = { ...demo(), layers: [] }), (link = { gone: "This film isn't shared anymore." }), rebuild(), false;
+    await Promise.all(film.map((d) => fontsLoaded(d)));
+    snap(), (doc = film[0]), (shot = 0), (sel = selKey = null), (T = 0), (link = { name: ok[0].name, mine: ok[0].id, film: film.length }), rebuild(), fit();
+    return true;
+  }
   const slug = /^\/s\/([a-z0-9]+)$/.exec(shareHash)?.[1];
   if (slug) {
     const { data, error } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);

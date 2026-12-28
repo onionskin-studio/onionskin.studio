@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Diamond, Pause, Play, Trash2 } from "lucide-react";
+import { Clapperboard, Diamond, Pause, Play, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -24,6 +24,7 @@ export function Timeline({ s }) {
     <footer aria-label="Timeline" className="border-t bg-card max-md:order-2 max-md:border-b">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
         <Button size="icon-sm" className="rounded-full max-md:size-11" aria-label={s.playing ? "Pause" : "Play"} onClick={E.play}>{s.playing ? <Pause className="fill-current" /> : <Play className="fill-current" />}</Button>
+        {E.framesOf(E.pageOf()).length > 1 && <Button variant="outline" size="sm" className="h-7 text-xs max-md:h-11" onClick={E.playPage}><Clapperboard /> Play page</Button>}
         <output className="w-24 font-mono text-xs tabular-nums text-muted-foreground"><span className="text-foreground">{T.toFixed(2)}</span> / {doc.duration.toFixed(2)}s</output>
         <label className="flex items-center gap-2 text-xs max-md:hidden text-muted-foreground">Duration
           <LiveInput number value={doc.duration} onValue={E.setDuration} step={0.1} min={0.2} max={20} className="w-16" aria-label="Duration in seconds" />
@@ -31,6 +32,10 @@ export function Timeline({ s }) {
         <Select value={String(E.SIZES.findIndex(([, w, h]) => w === doc.w && h === doc.h)).replace("-1", "")} onValueChange={(i) => E.setSize(E.SIZES[+i])}>
           <SelectTrigger size="sm" aria-label="Canvas size" className="h-7 w-auto gap-1.5 text-xs shadow-none max-md:hidden"><SelectValue placeholder={`${doc.w}×${doc.h}`} /></SelectTrigger>
           <SelectContent>{E.SIZES.map(([n, w, h], i) => <SelectItem key={n} value={i + ""} className="text-xs">{n} <span className="text-muted-foreground">{w}×{h}</span></SelectItem>)}</SelectContent>
+        </Select>
+        <Select value={String(doc.on ?? 1)} onValueChange={(v) => E.setHold(+v)}>
+          <SelectTrigger size="sm" aria-label="Drawings: smooth, or each held for 2 or 3 frames, like anime" className="h-7 w-auto gap-1.5 text-xs shadow-none max-md:hidden"><SelectValue /></SelectTrigger>
+          <SelectContent>{[["1", "Smooth"], ["2", "On twos"], ["3", "On threes"]].map(([v, n]) => <SelectItem key={v} value={v} className="text-xs">{n}</SelectItem>)}</SelectContent>
         </Select>
         <div className="flex items-center gap-2 max-md:hidden"><Checkbox id="loop" checked={doc.loop} onCheckedChange={(v) => E.setLoop(!!v)} /><Label htmlFor="loop" className="text-xs font-normal">Loop</Label></div>
         <div className="flex items-center gap-2"><Checkbox id="onion" checked={s.onion} onCheckedChange={(v) => E.setOnion(!!v)} /><Label htmlFor="onion" className="text-xs font-normal">Onion skin</Label></div>

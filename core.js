@@ -46,6 +46,7 @@ export const demo = () => ({ w: 640, h: 400, bg: "#fbfaf7", duration: 2, loop: t
   layer("text", { id: "title", name: "Title", text: "Bounce", size: 36, x: 320, y: 50, w: 0, h: 0, fill: "#1a1a1a" }),
 ] });
 // A document from outside (a share link, local storage): only what the editor knows, images only as data URLs.
+export const HOLDS = [1, 2, 3];
 export const MAX_LAYERS = 400, MAX_PARTS = 200; // a scene's layers, a component's parts: past these, clean() would drop the rest, so saves refuse instead
 export const VAR = /^[a-zA-Z][\w-]{0,31}$/; // a colour variable's name
 // Colour variables: a layer with fillVar/strokeVar keeps its own hex too (so everything draws as before); setting a colour repaints the layers that use it.
@@ -62,6 +63,7 @@ export function clean(d) {
   const fonts = (Array.isArray(d.fonts) ? d.fonts : []).filter((f) => typeof f?.family === "string" && f.family && typeof f.url === "string" && f.url.startsWith(FONT_URL)).slice(0, 24)
     .map((f) => ({ family: f.family.slice(0, 60), weight: Math.round(clamp(num(f.weight, 400), 100, 900) / 100) * 100, url: f.url }));
   const out = { ...(fonts.length && { fonts }), w: Math.round(clamp(num(d.w, 640), 100, 2000)), h: Math.round(clamp(num(d.h, 400), 100, 2000)), ...(d.ui && { ui: true }), ...(num(d.ch, 0) > num(d.h, 400) && { ch: Math.round(clamp(d.ch, 100, 20000)) }), bg: col(d.bg, "#fbfaf7"), duration: clamp(num(d.duration, 2), 0.2, 20), loop: d.loop !== false, ...(num(d.poster, -1) >= 0 && { poster: Math.min(d.poster, 20) }), // poster: the moment its link preview shows, in seconds
+    ...(HOLDS.includes(d.on) && d.on > 1 && { on: d.on }), // on twos or threes: each drawing held for that many frames
     layers: cleanLayers(d.layers, MAX_LAYERS) };
   const colors = Object.entries(d.colors && typeof d.colors === "object" ? d.colors : {}).filter(([k, v]) => VAR.test(k) && HEX.test(v)).slice(0, 64);
   if (colors.length) out.colors = Object.fromEntries(colors); // the file's named colours: layers point at them with fillVar/strokeVar
@@ -84,7 +86,8 @@ function cleanLayers(list, max) {
         ...(L.type === "path" && { d: PATH.test(L.d) ? L.d : BLOB }),
         ...(["rect", "ellipse", "path"].includes(L.type) && num(L.trimStart, 0) > 0 && { trimStart: clamp(L.trimStart, 0, 1) }), ...(["rect", "ellipse", "path"].includes(L.type) && num(L.trimEnd, 1) < 1 && { trimEnd: clamp(L.trimEnd, 0, 1) }),
         ...(L.type === "text" && Array.isArray(L.textAnim) && L.textAnim.length && { textAnim: cleanTextAnim(L.textAnim) }),
-        hidden: !!L.hidden, keys, ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(num(L.lens, 1) > 1 && ["rect", "ellipse", "path"].includes(L.type) && { lens: clamp(L.lens, 1, 8) }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
+        // on: 1 smooth (a camera in a scene on twos), 2 or 3; flash: not drawn for someone who prefers reduced motion
+        hidden: !!L.hidden, keys, ...(HOLDS.includes(L.on) && { on: L.on }), ...(L.flash && { flash: true }), ...(L.fixed && { fixed: true }), ...(L.clip && ["rect", "ellipse", "path"].includes(L.type) && { clip: true }), ...(num(L.lens, 1) > 1 && ["rect", "ellipse", "path"].includes(L.type) && { lens: clamp(L.lens, 1, 8) }), ...(L.type === "text" && { text: String(L.text ?? "").slice(0, 2000), size: clamp(num(L.size, 36), 4, 400), font: typeof L.font === "string" && L.font ? L.font.slice(0, 60) : "Inter",
           weight: Math.round(clamp(num(L.weight, 700), 100, 900) / 100) * 100, lineHeight: clamp(num(L.lineHeight, 1.2), 0.5, 4), letterSpacing: clamp(num(L.letterSpacing, 0), -20, 100),
           align: ALIGNS.includes(L.align) ? L.align : "center", wrap: !!L.wrap }), // wrap: lines break at the layer's width w; else the box fits the text
         ...(L.type === "image" && { src: /^data:image\/(png|jpeg|webp|gif);base64,/.test(L.src) ? L.src : "" }),
@@ -134,6 +137,13 @@ export function toVariant(doc, I, cid) {
   return Object.assign(I, { component: cid, overrides: o, ...(was && I.name.startsWith(was) && { name: doc.components[cid].name + I.name.slice(was.length) }) });
 }
 // still: the copy plays its component's motion up to that moment, then holds that pose (a logo in a nav: its intro, then it stays, never its exit)
+// On twos: each layer's hold, its own setting, else its parent's (a character's parts follow it), else the scene's. Its keys are read at the held time.
+export function holds(doc) {
+  if (!doc.on && !doc.layers.some((L) => L.on)) return doc;
+  const by = new Map(doc.layers.map((L) => [L.id, L])), of = (L, n = 0) => L.on ?? (L.parent && by.has(L.parent) && n < 30 ? of(by.get(L.parent), n + 1) : doc.on ?? 1);
+  return { ...doc, layers: doc.layers.map((L) => { const h = of(L); return h > 1 ? { ...L, hold: h } : L.hold ? { ...L, hold: undefined } : L; }) };
+}
+export const held = (L, t) => (L.hold > 1 ? (Math.floor((t * FPS) / L.hold + 1e-6) * L.hold) / FPS : t);
 const stopAt = (ks, still) => (Number.isFinite(still) ? [...ks.filter((k) => k.t < still), { t: still, value: sample(ks, still), ease: "linear" }] : ks);
 // A hidden layer hides what's attached to it too (a hidden clip hides what it clips; a hidden part of a copy, its own parts).
 function hideKids(doc) {
@@ -142,7 +152,7 @@ function hideKids(doc) {
 }
 // The page with each instance turned into its component's layers (attached to the instance, ids "<instance>/<layer>", overrides applied, keys shifted by its start).
 export function expand(doc, depth = 0) {
-  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return flow(hideKids(doc));
+  if (depth > 4 || !doc.layers.some((L) => L.type === "instance" && !L.done)) return holds(flow(hideKids(doc)));
   const layers = [];
   for (const I of doc.layers) {
     layers.push(I.type === "instance" ? { ...I, done: true } : I);
@@ -215,7 +225,7 @@ export function setGrowCenter(doc, L, on) {
   if (b0 && b1) for (const [i, p] of [[0, "x"], [1, "y"]]) { const d = b0[i] - b1[i]; if (Math.abs(d) < 0.01) continue; L[p] += d; if (L.keys?.[p]) L.keys[p] = L.keys[p].map((k) => ({ ...k, value: k.value + d })); }
 }
 const DEF = { trimStart: 0, trimEnd: 1 }; // optional properties: their value when a layer doesn't have them
-export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], t) : L[p] ?? DEF[p]);
+export const at = (L, p, t) => (L.keys[p]?.length ? sample(L.keys[p], held(L, t)) : L[p] ?? DEF[p]);
 
 // Where a layer is: its own move/turn/scale, inside its parent's (children follow the parent: eyes with the head), seen through the camera. [a b c d e f] like SVG matrix().
 // It turns and scales about its pivot (px, py in its own coordinates, like CSS transform-origin: a shoulder, a hip), and sx/sy squash and stretch along its own axes.
@@ -345,6 +355,7 @@ const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0], "": [0, 
 // The text's parts at t, in the layer's own coordinates: [{ d, m (a 2D matrix), o (opacity), blur }], and rest: true when every part is in place (draw it whole).
 export function textParts(doc, L, t) {
   const A = L.textAnim;
+  t = held(L, t);
   if (L.type !== "text" || !A?.length) return null;
   const T = layoutText(doc, L);
   if (!T.glyphs?.length) return null;
@@ -493,53 +504,56 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
   const doc = expand(doc0), dur = doc.duration, n = Math.max(1, Math.round(dur * fps)), ts = [...Array(n + 1).keys()].map((k) => Math.min(dur, k / fps));
   const seen = new Map(), drawn = ts.map((t) => new Set(order(doc, t))); // every layer drawn at any sample, in the order first drawn
   for (const o of drawn) for (const L of o) if (!seen.has(L.id)) seen.set(L.id, L);
-  const list = [...seen.values()], pct = (k) => `${+((100 * k) / n).toFixed(3)}%`, r = (v) => +(+v).toFixed(3);
+  const list = [...seen.values()], pct = (t) => `${+((100 * t) / dur).toFixed(3)}%`, r = (v) => +(+v).toFixed(3);
+  // a held layer (on twos) is also sampled just before each frame: it jumps there, while its parents and the camera still glide
+  const eps = Math.max(5e-4, dur * 3e-5), dense = ts.flatMap((t, k) => (k ? [t - eps, t] : [t]));
   let css = "", body = transparent ? "" : `<rect width="${doc.w}" height="${doc.h}" fill="${doc.bg}"/>`, smil = "";
   const run = doc.loop ? "infinite" : "1 forwards", rep = doc.loop ? "indefinite" : "1";
   // keep a frame only where a value starts or stops changing
-  const keep = (vals) => vals.map((v, k) => k === 0 || k === n || v !== vals[k - 1] || v !== vals[k + 1]);
+  const keep = (vals) => vals.map((v, k) => k === 0 || k === vals.length - 1 || v !== vals[k - 1] || v !== vals[k + 1]);
   // A changing shape runs on the same clock as the transforms (CSS): Safari pauses the CSS and SMIL clocks of an off-screen image apart, so a drawn line came loose from its pencil.
   // SMIL says the same for browsers without CSS d (the CSS wins where both run). also: the element's other animation
-  const animD = (target, ds, also) => {
+  const animD = (target, ds, also, T = ts) => {
     if (ds.every((d) => d === ds[0])) return;
     const shape = (d) => String(d).replace(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, "#"), same = ds.every((d) => shape(d) === shape(ds[0])), k = keep(ds);
     const idx = ds.map((_, j) => j).filter((j) => k[j]);
-    css += `@keyframes ${id}-d-${target}{${idx.map((j) => `${pct(j)}{d:path("${esc(ds[j])}")}`).join("")}}#${id}-${target}{animation:${also ? `${also},` : ""}${id}-d-${target} ${dur}s linear ${run}}`;
-    smil += `<animate href="#${target}" attributeName="d" dur="${dur}s" repeatCount="${rep}" fill="freeze" calcMode="${same ? "linear" : "discrete"}" keyTimes="${idx.map((j) => r(j / n)).join(";")}" values="${idx.map((j) => esc(ds[j])).join(";")}"/>`;
+    css += `@keyframes ${id}-d-${target}{${idx.map((j) => `${pct(T[j])}{d:path("${esc(ds[j])}")}`).join("")}}#${id}-${target}{animation:${also ? `${also},` : ""}${id}-d-${target} ${dur}s linear ${run}}`;
+    smil += `<animate href="#${target}" attributeName="d" dur="${dur}s" repeatCount="${rep}" fill="freeze" calcMode="${same ? "linear" : "discrete"}" keyTimes="${idx.map((j) => r(T[j] / dur)).join(";")}" values="${idx.map((j) => esc(ds[j])).join(";")}"/>`;
   };
   list.forEach((L, i) => {
-    const on = drawn.map((o) => o.has(L)), cl = clippers(doc, L);
+    const on0 = drawn.map((o) => o.has(L)), cl = clippers(doc, L);
     if (L.lens > 1) {
       body = lensSvg(doc, L, 0, i, body);
       const LT = ts.map((t) => lensT(doc, L, t)), LM = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`);
-      if (LT.some((v) => v !== LT[0])) { const k = keep(LT); css += `@keyframes ${id}-l${i}{${LT.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lu${i}{transform-origin:0 0;animation:${id}-l${i} ${dur}s linear ${run}}`; }
-      if (LM.some((v) => v !== LM[0])) { const k = keep(LM); css += `@keyframes ${id}-lc${i}{${LM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lc${i}p{transform-origin:0 0;animation:${id}-lc${i} ${dur}s linear ${run}}`; }
+      if (LT.some((v) => v !== LT[0])) { const k = keep(LT); css += `@keyframes ${id}-l${i}{${LT.map((v, q) => k[q] ? `${pct(ts[q])}{transform:${v}}` : "").join("")}}#${id}-lu${i}{transform-origin:0 0;animation:${id}-l${i} ${dur}s linear ${run}}`; }
+      if (LM.some((v) => v !== LM[0])) { const k = keep(LM); css += `@keyframes ${id}-lc${i}{${LM.map((v, q) => k[q] ? `${pct(ts[q])}{transform:${v}}` : "").join("")}}#${id}-lc${i}p{transform-origin:0 0;animation:${id}-lc${i} ${dur}s linear ${run}}`; }
       animD(`lc${i}p`, ts.map((t) => clipD(doc, L, t)), LM.some((v) => v !== LM[0]) && `${id}-lc${i} ${dur}s linear ${run}`);
     }
     body += layerSvg(doc, L, 0, i, `s${i}`);
-    const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t)), SC = ts.map((t) => at(L, "stroke", t));
+    const T = L.hold > 1 ? dense : ts, on = L.hold > 1 ? dense.map((_, j) => drawn[j ? Math.ceil(j / 2) - (j % 2) : 0].has(L)) : on0;
+    const M = T.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = T.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = T.map((t) => at(L, "fill", t)), SC = T.map((t) => at(L, "stroke", t));
     const vary = [M, O, F, SC].map((a) => a.some((v) => v !== a[0]));
     if (vary.some(Boolean) || !on[0]) {
-      const k = keep(ts.map((_, j) => `${M[j]}|${O[j]}|${F[j]}|${SC[j]}`));
-      css += `@keyframes ${id}-a${i}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vary[0] ? `transform:${M[j]};` : ""}${vary[1] || !on[0] ? `opacity:${O[j]};` : ""}${vary[2] ? `fill:${F[j]};` : ""}${vary[3] ? `stroke:${SC[j]};` : ""}}` : "").join("")}}`;
+      const k = keep(T.map((_, j) => `${M[j]}|${O[j]}|${F[j]}|${SC[j]}`));
+      css += `@keyframes ${id}-a${i}{${T.map((t, j) => k[j] ? `${pct(t)}{${vary[0] ? `transform:${M[j]};` : ""}${vary[1] || !on[0] ? `opacity:${O[j]};` : ""}${vary[2] ? `fill:${F[j]};` : ""}${vary[3] ? `stroke:${SC[j]};` : ""}}` : "").join("")}}`;
       css += `#${id}-g${i}{transform-origin:0 0;animation:${id}-a${i} ${dur}s linear ${run}}`;
       if (vary[2]) css += `#${id}-g${i} *{fill:inherit}`;
       if (vary[3]) css += `#${id}-g${i} *{stroke:inherit}`;
     }
-    const S = shapeAt(doc, L, 0) !== null && ts.map((t) => shapeAt(doc, L, t));
-    if (S) animD(`s${i}`, S);
-    if (trims(L)) animD(`s${i}t`, ts.map((t) => strokeD(doc, L, t)));
+    const S = shapeAt(doc, L, 0) !== null && T.map((t) => shapeAt(doc, L, t));
+    if (S) animD(`s${i}`, S, undefined, T);
+    if (trims(L)) animD(`s${i}t`, T.map((t) => strokeD(doc, L, t)), undefined, T);
     if (L.type === "text" && textParts(doc, L, 0)) {
-      const P = ts.map((t) => textParts(doc, L, t).parts);
+      const P = T.map((t) => textParts(doc, L, t).parts);
       P[0].forEach((_, u) => {
-        const TM = P.map((q) => `matrix(${q[u].m.join(",")})`), TO = P.map((q) => q[u].o), TB = P.map((q) => q[u].blur), k = keep(ts.map((_, j) => `${TM[j]}|${TO[j]}`)), vm = TM.some((v) => v !== TM[0]), vo = TO.some((v) => v !== TO[0]);
-        if (vm || vo) css += `@keyframes ${id}-t${i}_${u}{${ts.map((_, j) => k[j] ? `${pct(j)}{${vm ? `transform:${TM[j]};` : ""}${vo ? `opacity:${TO[j]};` : ""}}` : "").join("")}}#${id}-s${i}u${u}{transform-origin:0 0;animation:${id}-t${i}_${u} ${dur}s linear ${run}}`;
-        if (TB.some((v) => v !== TB[0])) { const kb = keep(TB), idx = TB.map((_, j) => j).filter((j) => kb[j]); smil += `<animate href="#tb${i}_${u}s" attributeName="stdDeviation" dur="${dur}s" repeatCount="${rep}" fill="freeze" keyTimes="${idx.map((j) => r(j / n)).join(";")}" values="${idx.map((j) => TB[j]).join(";")}"/>`; }
+        const TM = P.map((q) => `matrix(${q[u].m.join(",")})`), TO = P.map((q) => q[u].o), TB = P.map((q) => q[u].blur), k = keep(T.map((_, j) => `${TM[j]}|${TO[j]}`)), vm = TM.some((v) => v !== TM[0]), vo = TO.some((v) => v !== TO[0]);
+        if (vm || vo) css += `@keyframes ${id}-t${i}_${u}{${T.map((t, j) => k[j] ? `${pct(t)}{${vm ? `transform:${TM[j]};` : ""}${vo ? `opacity:${TO[j]};` : ""}}` : "").join("")}}#${id}-s${i}u${u}{transform-origin:0 0;animation:${id}-t${i}_${u} ${dur}s linear ${run}}`;
+        if (TB.some((v) => v !== TB[0])) { const kb = keep(TB), idx = TB.map((_, j) => j).filter((j) => kb[j]); smil += `<animate href="#tb${i}_${u}s" attributeName="stdDeviation" dur="${dur}s" repeatCount="${rep}" fill="freeze" keyTimes="${idx.map((j) => r(T[j] / dur)).join(";")}" values="${idx.map((j) => TB[j]).join(";")}"/>`; }
       });
     }
     cl.forEach((A, j) => {
       const CM = ts.map((t) => `matrix(${matrix(doc, A, t).map(r).join(",")})`);
-      if (CM.some((v) => v !== CM[0])) { const k = keep(CM); css += `@keyframes ${id}-c${i}_${j}{${CM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-k${i}_${j}p{transform-origin:0 0;animation:${id}-c${i}_${j} ${dur}s linear ${run}}`; }
+      if (CM.some((v) => v !== CM[0])) { const k = keep(CM); css += `@keyframes ${id}-c${i}_${j}{${CM.map((v, q) => k[q] ? `${pct(ts[q])}{transform:${v}}` : "").join("")}}#${id}-k${i}_${j}p{transform-origin:0 0;animation:${id}-c${i}_${j} ${dur}s linear ${run}}`; }
       animD(`k${i}_${j}p`, ts.map((t) => clipD(doc, A, t)), CM.some((v) => v !== CM[0]) && `${id}-c${i}_${j} ${dur}s linear ${run}`);
     });
     if (!on[0]) body = body.replace(`<g id="g${i}" `, `<g id="g${i}" opacity="0" `);
@@ -652,11 +666,11 @@ export function curvePoint(cmds, n) {
 
 // ---- the motion as CSS, for building it: one @keyframes per animated property group, each segment with its curve ----
 export const SIZES = [["Animation", 640, 400], ["Square", 1080, 1080], ["Phone", 390, 844, true], ["Tablet", 834, 1194, true], ["Desktop", 1440, 900, true]];
-const cssEase = (e) => /^(linear|ease(-in|-out|-in-out)?|steps\(\d+\)|cubic-bezier\(.*\))$/.test(e) ? e
+const cssEase = (e) => /^(linear|step-end|ease(-in|-out|-in-out)?|steps\(\d+\)|cubic-bezier\(.*\))$/.test(e) ? e
   : `linear(${Array.from({ length: 33 }, (_, i) => +easeOf(e)(i / 32).toFixed(3)).join(", ")})`; // back, bounce, elastic: sampled
 export function toCss(doc, name = "scene") {
   const r = (n) => +n.toFixed(2), D = doc.duration, cls = (L) => "os-" + String(L.id).replace(/[^\w-]/g, "-"), rules = [], frames = [];
-  for (const L of doc.layers) {
+  for (const L of holds(doc).layers) {
     const groups = [
       ["translate", ["x", "y", "z"], (t) => `${r(at(L, "x", t) - at(L, "x", 0))}px ${r(at(L, "y", t) - at(L, "y", 0))}px${L.keys.z?.length ? ` ${r(at(L, "z", t))}px` : ""}`],
       ["rotate", ["rotation"], (t) => `${r(at(L, "rotation", t))}deg`],
@@ -673,8 +687,9 @@ export function toCss(doc, name = "scene") {
     if (notes.length && !groups.length) { rules.push(`/* ${String(L.name).replace(/\*\//g, "")}: ${notes.join("; ")} */`); continue; }
     if (!groups.length || L.type === "camera") continue;
     const anims = groups.map(([prop, ps, val]) => {
-      const keys = ps.flatMap((p) => L.keys[p] ?? []), times = [...new Set([0, ...keys.map((k) => clamp(k.t, 0, D)), D])].sort((a, b) => a - b);
-      const easeInto = (t) => keys.find((k) => Math.abs(k.t - t) < 1e-6)?.ease ?? "linear"; // the curve that arrives at t
+      const keys = ps.flatMap((p) => L.keys[p] ?? []), step = L.hold > 1 && L.hold / FPS, times = step ? [...Array(Math.ceil(D / step - 1e-6)).keys()].map((k) => k * step).concat(D) : [...new Set([0, ...keys.map((k) => clamp(k.t, 0, D)), D])].sort((a, b) => a - b);
+      // the curve that arrives at t (on twos: each drawing held, then the next)
+      const easeInto = (t) => (step ? "step-end" : keys.find((k) => Math.abs(k.t - t) < 1e-6)?.ease ?? "linear");
       const n = `${cls(L)}-${prop.replace(/-.*/, "")}`;
       frames.push(`@keyframes ${n} {\n${times.map((t, i) => `  ${r((t / D) * 100)}% { ${prop}: ${val(t)};${i < times.length - 1 ? ` animation-timing-function: ${cssEase(easeInto(times[i + 1]))};` : ""} }`).join("\n")}\n}`);
       return `${n} ${D}s linear ${doc.loop ? "infinite" : "both"}`;
@@ -685,6 +700,9 @@ export function toCss(doc, name = "scene") {
   if (!rules.length) return `/* ${name}: nothing is animated yet */`;
   return `/* ${name} (${doc.w}×${doc.h}, ${D}s${doc.loop ? ", looping" : ""}), from Onionskin. One class per layer; translate is the offset from where the layer starts, so put it on your own element.${doc.layers.some((L) => ["z", "rx", "ry"].some((p) => L[p] || L.keys[p]?.length)) ? ` For depth and tilt, give their container perspective: ${perspective(doc)}px and transform-style: preserve-3d (the camera isn't exported).` : ""} */\n\n${rules.join("\n\n")}\n\n${frames.join("\n\n")}\n\n@media (prefers-reduced-motion: reduce) {\n  [class^="os-"] { animation: none; }\n}\n`;
 }
+
+// A page's frames as a film: its shots in board order, left to right (as arrange_frames lays them out), each playing once for its duration.
+export const filmOrder = (rows) => [...rows].sort((p, q) => p.bx - q.bx || p.by - q.by);
 
 // ---- sculpting, like clay (the editor's sculpt brush and the agent's sculpt tool) ----
 // A rect or ellipse as path data around its centre, so it can be reshaped: an ellipse as 8 smooth points, a rect's rounded corners as curves.

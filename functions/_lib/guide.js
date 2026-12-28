@@ -23,6 +23,8 @@ add_layers builds many at once (give ids so later items can use them as parent);
 
   keys: `x, y, rotation, scale, sx, sy, opacity, fill, d, trimStart and trimEnd can be animated: keys[prop] = [{t (seconds), value, ease}].
 - ease is the curve INTO that key: ${EASE_LIST.slice(0, 8).join(", ")}, steps(n) or cubic-bezier(x1,y1,x2,y2).
+- On twos, like anime: set_scene on: 2 holds every drawing for 2 frames of 24 (12 drawings a second; 3: on threes), so motion snaps from pose to pose instead of gliding. A layer's own on (edit_layer: 1 smooth, 2, 3; 0 follows the scene) wins, and its parts follow it: put a character on twos and keep the camera (on: 1) smooth. Keys keep their times; put strikes and flashes on even frames (multiples of 2/24 s) so a hold doesn't swallow them.
+- A film: a page's frames play one after another, left to right on the board (arrange_frames sets the order), with hard cuts; each frame is a shot that plays once for its own duration. render_frames film: true shows it across its cuts; share_link film: true publishes it as one link.
 - Before the first key a track holds its value, after the last the last one. A loop should end where it starts.
 - Path keys morph when they share the same commands (same letters, same count of numbers).
 - Lines that draw themselves: a rect, ellipse or path with a stroke shows its outline only from trimStart to trimEnd (0-1 along its whole length, subpath after subpath; the fill is untouched). Key trimEnd 0 → 1 to draw it on, then trimStart 0 → 1 to wipe it off (a signature, a route, a logo's outline). Give it fillType none for a pure line.

@@ -28,7 +28,7 @@ export function Toolbar({ s }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile), page = E.pageOf(s.sceneId);
+  const studio = s.user && !s.home, scene = s.scenes.find((r) => r.id === s.sceneId), theFile = E.fileOf(s.sceneId), pages = E.pagesOf(theFile), page = E.pageOf(s.sceneId), film = E.framesOf(page).length > 1;
   // home: the bar lines up with the files below (max-w-6xl)
   return (
     <header className={`flex h-12 items-center gap-1 border-b bg-card ${s.home ? "px-4 sm:px-[max(2rem,calc((100%_-_72rem)/2))]" : "px-3"}`}>
@@ -97,6 +97,7 @@ export function Toolbar({ s }) {
                 <DropdownMenuItem onSelect={() => E.publish()}>{scene?.share ? "Copy link" : "Publish and copy link"}</DropdownMenuItem>
                 {scene?.share && <DropdownMenuItem onSelect={() => E.copyEmbed()}>Copy embed code</DropdownMenuItem>}
                 {scene?.share && <DropdownMenuItem variant="destructive" onSelect={() => E.unpublish()}>Unpublish</DropdownMenuItem>}
+                {film && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={E.publishFilm}>Publish page as a film, copy link</DropdownMenuItem></>}
               </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
@@ -104,6 +105,7 @@ export function Toolbar({ s }) {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => run("Making GIF…", E.exportGif)}>Animated GIF</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => run("Recording video…", E.exportVideo)}>Video (MP4 or WebM)</DropdownMenuItem>
+                {film && <DropdownMenuItem onSelect={() => run("Recording the film…", () => E.exportVideo(true))}>Page as a film (video)</DropdownMenuItem>}
                 <DropdownMenuItem onSelect={E.exportAnimatedSvg}>Animated SVG + static fallback</DropdownMenuItem>
                 <DropdownMenuItem onSelect={E.exportSvg}>This frame as SVG</DropdownMenuItem>
                 <DropdownMenuItem onSelect={E.exportCss}>CSS code (@keyframes)</DropdownMenuItem>
