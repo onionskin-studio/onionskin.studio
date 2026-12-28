@@ -487,7 +487,7 @@ const wrap = (doc, body, extra = "") => `<svg xmlns="http://www.w3.org/2000/svg"
 export const staticSvg = (doc, t = 0, { transparent = false, id = "os" } = {}) => wrap(doc, prefixIds(frameSvg(doc, t, !transparent), id));
 
 // The animation as one self-contained SVG that plays exactly what the editor draws: every visible layer sampled at fps (nested layers, cameras, 3D, clips,
-// path morphs and easing all baked in), transforms, opacity and colours as CSS @keyframes, changing shapes as SMIL <animate>. Ids carry a prefix.
+// path morphs and easing all baked in), transforms, opacity, colours and changing shapes as CSS @keyframes. Ids carry a prefix.
 // Without motion (prefers-reduced-motion, or SMIL/CSS off) it shows its first frame. Returns { svg, bytes, layers, fps }.
 export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } = {}) {
   const doc = expand(doc0), dur = doc.duration, n = Math.max(1, Math.round(dur * fps)), ts = [...Array(n + 1).keys()].map((k) => Math.min(dur, k / fps));
@@ -498,10 +498,13 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
   const run = doc.loop ? "infinite" : "1 forwards", rep = doc.loop ? "indefinite" : "1";
   // keep a frame only where a value starts or stops changing
   const keep = (vals) => vals.map((v, k) => k === 0 || k === n || v !== vals[k - 1] || v !== vals[k + 1]);
-  const animD = (target, ds) => {
+  // A changing shape runs on the same clock as the transforms (CSS): Safari pauses the CSS and SMIL clocks of an off-screen image apart, so a drawn line came loose from its pencil.
+  // SMIL says the same for browsers without CSS d (the CSS wins where both run). also: the element's other animation
+  const animD = (target, ds, also) => {
     if (ds.every((d) => d === ds[0])) return;
     const shape = (d) => String(d).replace(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi, "#"), same = ds.every((d) => shape(d) === shape(ds[0])), k = keep(ds);
     const idx = ds.map((_, j) => j).filter((j) => k[j]);
+    css += `@keyframes ${id}-d-${target}{${idx.map((j) => `${pct(j)}{d:path("${esc(ds[j])}")}`).join("")}}#${id}-${target}{animation:${also ? `${also},` : ""}${id}-d-${target} ${dur}s linear ${run}}`;
     smil += `<animate href="#${target}" attributeName="d" dur="${dur}s" repeatCount="${rep}" fill="freeze" calcMode="${same ? "linear" : "discrete"}" keyTimes="${idx.map((j) => r(j / n)).join(";")}" values="${idx.map((j) => esc(ds[j])).join(";")}"/>`;
   };
   list.forEach((L, i) => {
@@ -511,7 +514,7 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
       const LT = ts.map((t) => lensT(doc, L, t)), LM = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`);
       if (LT.some((v) => v !== LT[0])) { const k = keep(LT); css += `@keyframes ${id}-l${i}{${LT.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lu${i}{transform-origin:0 0;animation:${id}-l${i} ${dur}s linear ${run}}`; }
       if (LM.some((v) => v !== LM[0])) { const k = keep(LM); css += `@keyframes ${id}-lc${i}{${LM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-lc${i}p{transform-origin:0 0;animation:${id}-lc${i} ${dur}s linear ${run}}`; }
-      animD(`lc${i}p`, ts.map((t) => clipD(doc, L, t)));
+      animD(`lc${i}p`, ts.map((t) => clipD(doc, L, t)), LM.some((v) => v !== LM[0]) && `${id}-lc${i} ${dur}s linear ${run}`);
     }
     body += layerSvg(doc, L, 0, i, `s${i}`);
     const M = ts.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = ts.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = ts.map((t) => at(L, "fill", t)), SC = ts.map((t) => at(L, "stroke", t));
@@ -537,7 +540,7 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
     cl.forEach((A, j) => {
       const CM = ts.map((t) => `matrix(${matrix(doc, A, t).map(r).join(",")})`);
       if (CM.some((v) => v !== CM[0])) { const k = keep(CM); css += `@keyframes ${id}-c${i}_${j}{${CM.map((v, q) => k[q] ? `${pct(q)}{transform:${v}}` : "").join("")}}#${id}-k${i}_${j}p{transform-origin:0 0;animation:${id}-c${i}_${j} ${dur}s linear ${run}}`; }
-      animD(`k${i}_${j}p`, ts.map((t) => clipD(doc, A, t)));
+      animD(`k${i}_${j}p`, ts.map((t) => clipD(doc, A, t)), CM.some((v) => v !== CM[0]) && `${id}-c${i}_${j} ${dur}s linear ${run}`);
     });
     if (!on[0]) body = body.replace(`<g id="g${i}" `, `<g id="g${i}" opacity="0" `);
   });
