@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { filmOrder, FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { filmOrder, FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, prefixIds, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -53,7 +53,7 @@ async function filmstrip(doc, frames, cellW, crop, mark = []) {
     // cropped, the background covers just the crop: resvg traps ("unreachable") on a zoomed-in full-frame rect under a translucent layer
     // a film's shot can be another size: it's fitted into the cell
     const F0 = f.doc ?? doc, bg = crop ? `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${doc.bg}"/>` : `<rect width="${F0.w}" height="${F0.h}" fill="${F0.bg}"/>`;
-    body += cell(x, y + lab, cellW, ch, crop ? `${vx} ${vy} ${vw} ${vh}` : `0 0 ${F0.w} ${F0.h}`, bg + (f.ghosts ? ghostSvg(D0, f.ghosts, f.t, [vx, vy, vw, vh], s) : frameSvg(D0, f.t, false) + marks(D0, mark, f.t, s, [vx, vy, vw, vh])));
+    body += cell(x, y + lab, cellW, ch, crop ? `${vx} ${vy} ${vw} ${vh}` : `0 0 ${F0.w} ${F0.h}`, bg + prefixIds(f.ghosts ? ghostSvg(D0, f.ghosts, f.t, [vx, vy, vw, vh], s) : frameSvg(D0, f.t, false), `f${i}`) + (f.ghosts ? "" : marks(D0, mark, f.t, s, [vx, vy, vw, vh])));
   });
   const W = cols * (cellW + gap) - gap, H = rows * (ch + lab + gap) - gap;
   return b64(await png(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`));
@@ -83,7 +83,7 @@ function ghostSvg(doc, items, t, [vx, vy, vw, vh], s) {
     // the layer with its parts, and what it's attached to (for where it is), drawn as nothing: a foot's ghost isn't the body's
     const up = new Set(); for (let p = by.get(by.get(g.id)?.parent), n = 0; p && n < 30; p = by.get(p.parent), n++) up.add(p.id);
     const sub = { ...doc, layers: doc.layers.filter((L) => L.type === "camera" || up.has(L.id) || within(L, g.id)).map((L) => (up.has(L.id) && L.type !== "group" ? { ...L, fill: "none", fillType: "solid", stroke: "none", strokeWidth: 0, blur: 0, ...(L.type === "text" && { text: "" }) } : L)) }, ts = ghostTimes(g), L = D.layers.find((x) => x.id === g.id);
-    out += ts.map((u, k) => `<g opacity="${(0.15 + (0.85 * k) / (ts.length - 1)).toFixed(2)}">${frameSvg(sub, u, false)}</g>`).join("");
+    out += ts.map((u, k) => `<g opacity="${(0.15 + (0.85 * k) / (ts.length - 1)).toFixed(2)}">${prefixIds(frameSvg(sub, u, false), `g${items.indexOf(g)}-${k}`)}</g>`).join("");
     const n = Math.max(2, Math.min(240, Math.round((g.t1 - g.t0) * 60))), P = [...Array(n + 1).keys()].map((k) => matrix(D, L, g.t0 + ((g.t1 - g.t0) * k) / n)).map((m) => [m[4], m[5]]);
     paths += `<polyline points="${P.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="${PINK}" stroke-width="${1.5 / s}"/>`;
     paths += ts.map((u) => { const m = matrix(D, L, u); return `<circle cx="${m[4]}" cy="${m[5]}" r="${3 / s}" fill="${PINK}" stroke="#fff" stroke-width="${1 / s}"/>`; }).join("");
@@ -704,11 +704,12 @@ export const TOOLS = [
       return brief(row, await save(env, row, { ...row.doc, layers: ls }));
     } },
   { name: "set_scene", description: "The scene's name, duration (0.2-20 s), loop and background; w/h, the canvas size in px (100-2000; a screen for UI work: phone 390×844, tablet 834×1194, desktop 1440×900; layers keep their positions); ch: a scrolling page's full height (px, taller than h, up to 20000; 0 removes it): lay the page out down to ch, scroll it with a camera's y keys (y = h/2 shows the top, ch - h/2 the bottom), and set the nav fixed to keep it on screen; ui: true for website or app motion (critiques then judge it as UI). retime: true stretches every keyframe to the new duration.",
-    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ch: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" }, on: { type: "integer", enum: [1, 2, 3], description: "drawings: 1 smooth, 2 on twos (each held 2 frames of 24, like anime), 3 on threes; a layer's own on wins" } }),
+    inputSchema: obj({ scene: SCENE, name: { type: "string" }, duration: { type: "number" }, loop: { type: "boolean" }, poster: { type: "number", description: "seconds: the moment its link preview shows, and where the share link of a looping scene comes to rest (its finale, not the cover it loops back to); -1 removes it" }, background: COLOR, w: { type: "number" }, h: { type: "number" }, ch: { type: "number" }, ui: { type: "boolean" }, retime: { type: "boolean" }, on: { type: "integer", enum: [1, 2, 3], description: "drawings: 1 smooth, 2 on twos (each held 2 frames of 24, like anime), 3 on threes; a layer's own on wins" } }),
     run: async (a, { env, uid }) => {
       const row = await load(env, uid, a.scene), d = structuredClone(row.doc);
       if (a.background !== undefined) check("fill", a.background), (d.bg = a.background);
       if (a.loop !== undefined) d.loop = !!a.loop;
+      if (a.poster !== undefined) d.poster = Math.min(a.poster, a.duration ?? d.duration);
       if (a.w) d.w = a.w;
       if (a.h) d.h = a.h;
       if (a.ch !== undefined) a.ch > (d.h ?? 400) ? (d.ch = a.ch) : delete d.ch;

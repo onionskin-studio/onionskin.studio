@@ -492,8 +492,8 @@ export function offFrame(doc, L, t) {
   const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => apply(m, u, v)), xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
   return Math.max(...xs) < -pad || Math.min(...xs) > doc.w + pad || Math.max(...ys) < -pad || Math.min(...ys) > doc.h + pad;
 }
-// Ids made unique to one embed (two animations on a page don't share a gradient or a clip)
-const prefixIds = (svg, P) => svg.replace(/ id="/g, ` id="${P}-`).replace(/url\(#/g, `url(#${P}-`).replace(/href="#/g, `href="#${P}-`);
+// Ids made unique to one embed, or to one frame of a filmstrip (two animations on a page don't share a gradient or a clip)
+export const prefixIds = (svg, P) => svg.replace(/ id="/g, ` id="${P}-`).replace(/url\(#/g, `url(#${P}-`).replace(/href="#/g, `href="#${P}-`);
 const wrap = (doc, body, extra = "") => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${doc.w} ${doc.h}" width="${doc.w}" height="${doc.h}"${extra}>${body}</svg>`;
 export const staticSvg = (doc, t = 0, { transparent = false, id = "os" } = {}) => wrap(doc, prefixIds(frameSvg(doc, t, !transparent), id));
 
