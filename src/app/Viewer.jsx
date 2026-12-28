@@ -26,14 +26,14 @@ export function Viewer({ s }) {
       {link?.gone && <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center"><h1>{link.gone}</h1><Button asChild variant="outline"><a href="/">Go to onionskin.studio</a></Button></div>}
       {ready && <>
         <h1 className="sr-only">{link.name || "Shared animation"}</h1>
-        <button type="button" onClick={E.play} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"} className="group absolute inset-0 grid size-full cursor-pointer touch-manipulation place-items-center outline-none [-webkit-tap-highlight-color:transparent]">
-          <span className={`grid size-20 place-items-center rounded-full bg-white/90 text-neutral-900 shadow-[0_4px_24px_rgb(0_0_0/0.25)] ring-primary transition duration-200 group-hover:scale-105 group-focus-visible:ring-4 ${playing ? "scale-90 opacity-0" : ended ? "opacity-0 group-focus-visible:opacity-100" : ""}`}>
-            {ended ? <RotateCcw className="size-7" /> : <Play className="ml-1 size-8 fill-current" />}
+        <button type="button" onClick={E.play} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"} className="group peer absolute inset-0 grid size-full cursor-pointer touch-manipulation place-items-center outline-none [-webkit-tap-highlight-color:transparent]">
+          <span className={`grid size-20 place-items-center rounded-full bg-white/90 text-neutral-900 shadow-[0_4px_24px_rgb(0_0_0/0.25)] ring-primary transition duration-200 group-hover:scale-105 group-focus-visible:ring-4 ${playing ? "scale-90 opacity-0" : s.played ? "hidden" : ""}`}>
+            <Play className="ml-1 size-8 fill-current" />
           </span>
         </button>
         {s.played && (doc.loop || !playing) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex animate-in justify-center gap-2 px-6 fade-in landscape:justify-end slide-in-from-bottom-2 duration-500 *:pointer-events-auto *:flex *:h-11 *:items-center *:gap-2 *:rounded-full *:bg-white/90 *:px-4 *:text-sm *:font-medium *:text-neutral-900 *:shadow-[0_2px_16px_rgb(0_0_0/0.2)] *:outline-none *:ring-primary *:hover:bg-white *:focus-visible:ring-4">
-            {ended && <button type="button" onClick={E.play}><RotateCcw className="size-4" /> Play again</button>}
+          <div className="pointer-events-none absolute inset-0 m-auto flex size-fit animate-in flex-col gap-3 fade-in zoom-in-95 duration-500 motion-reduce:animate-none *:pointer-events-auto *:flex *:h-13 *:items-center *:justify-center *:gap-2.5 *:rounded-full *:bg-white *:px-7 *:text-base *:font-semibold *:text-neutral-900 *:shadow-[0_4px_24px_rgb(0_0_0/0.3)] *:ring-primary *:outline-none *:hover:bg-neutral-100 *:focus-visible:ring-4 peer-focus-visible:[&>button]:ring-4 [&>a]:bg-primary [&>a]:text-primary-foreground [&>a]:ring-white [&>a]:hover:bg-[color-mix(in_oklab,var(--primary),black_12%)]">
+            <button type="button" onClick={E.play}>{ended ? <><RotateCcw className="size-5" /> Play again</> : <><Play className="size-5 fill-current" /> Play</>}</button>
             {link.mine ? <a href={"/app?s=" + link.mine}><img src="/mark.svg" alt="" className="size-5" /> Open in the studio</a>
               : E.cardKind(link.name) ? <a {...(s.user ? { href: make } : signup(make))}><img src="/mark.svg" alt="" className="size-5" /> Make your own card</a>
               : <a {...(s.user || !outside("/") ? { href: s.user ? "/app" : "/login?next=%2Fapp", onClick: E.remix } : signup(location.pathname))}><img src="/mark.svg" alt="" className="size-5" /> {s.user ? "Remix this" : "Sign up to remix this"}</a>}
