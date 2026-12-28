@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
 export { askFor, sure };
 import { layoutText, loadFonts, fontsReady, parseFont, FAMILIES, WEIGHTS, ALIGNS, weightsOf } from "../fonts.js";
-export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer, variantsOf, variantProps, pickVariant };
+export { SIMS, SIZES, FPS, PROPS, FILL_TYPES, PATH, EASE_LIST, EXAMPLES, at, easeOf, layer, variantsOf, variantProps, pickVariant, textAnimDefault };
 
 let version = 0, onion = true;
 const subs = new Set();
@@ -152,7 +152,8 @@ function paint() {
   if (!fontsReady(expand(doc))) fontsLoaded().then(() => (paint(), notify())); // draws with what's loaded meanwhile
   if (cv.width !== Math.round(doc.w * RES) || cv.height !== Math.round(viewH() * RES)) (cv.width = Math.round(doc.w * RES)), (cv.height = Math.round(viewH() * RES)); // the scene's size (a screen, for UI work), at the zoom's sharpness
   K = doc.w / (cv.getBoundingClientRect().width || doc.w);
-  draw(g, T, RES);
+  // a looping scene's share link, played through: it rests on its preview picture (its last frame is often the opening again, or empty)
+  draw(g, viewer && !playing && T >= doc.duration ? link?.rest ?? T : T, RES);
   if (refImg?.complete) (g.globalAlpha = 0.25), g.drawImage(refImg, 0, 0, doc.w, doc.h), (g.globalAlpha = 1); // the scene's reference, faintly, to draw over (not exported)
   if (onion && !playing && !viewer) for (const d of [-1 / 6, 1 / 6]) draw(g, wrapT(T + d), RES, 0.18);
   if (pageView()) screenBox();
@@ -880,7 +881,7 @@ async function fromLink() {
     const { data, error } = await sb.rpc("shared_scene", { slug }), r = data?.[0], d = clean(r?.doc);
     if (!d) return (doc = { ...demo(), layers: [] }), (link = { gone: error ? "Couldn't open this animation. Check your connection and try again." : "This animation isn't shared anymore." }), rebuild(), opened || toast(link.gone), false;
     if (r.id && !opened && !making) return (mineShared = r.id), false;
-    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
+    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = { name: r.name, mine: r.id, rest: d.loop ? d.poster : undefined }), rebuild(), fit(); // framed for the animation, not the placeholder it replaced
     return true;
   }
   const m = /#d=([\w-]+)/.exec(shareHash);
@@ -889,7 +890,7 @@ async function fromLink() {
     const bin = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const d = clean(JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()));
     if (!d) throw 0;
-    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = {}), rebuild(), fit();
+    snap(), (doc = opened ? { ...d, loop: false } : d), (sel = selKey = null), (T = 0), (link = { rest: d.loop ? d.poster : undefined }), rebuild(), fit();
     return true;
   } catch { (link = { gone: "That share link is broken." }), notify(), opened || toast(link.gone); return false; }
   finally { if (location.hash) history.replaceState(null, "", location.pathname); }

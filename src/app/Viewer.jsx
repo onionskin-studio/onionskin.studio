@@ -21,7 +21,7 @@ export function Viewer({ s }) {
   useEffect(() => { if (link?.name) document.title = link.name; }, [link]);
   return (
     <main ref={box} className="fixed inset-x-0 top-0 h-dvh overflow-hidden bg-background" style={{ background: bg }}>
-      <canvas ref={ref} aria-hidden className={`absolute max-w-none ${ready ? "" : "invisible"}`} style={{ left: s.pan[0], top: s.pan[1], width: doc.w * s.zoom, height: s.viewH * s.zoom }} />
+      <canvas ref={ref} aria-hidden className={`absolute max-w-none ${ready ? "" : "invisible"} ${ended && link?.rest != null ? "animate-in fade-in duration-500 motion-reduce:animate-none" : ""}`} style={{ left: s.pan[0], top: s.pan[1], width: doc.w * s.zoom, height: s.viewH * s.zoom }} />
       {!link && <LoaderCircle role="status" aria-label="Loading" className="absolute inset-0 m-auto size-6 animate-spin text-muted-foreground motion-reduce:animate-none" />}
       {link?.gone && <div className="grid h-full place-content-center justify-items-center gap-4 p-6 text-center"><h1>{link.gone}</h1><Button asChild variant="outline"><a href="/">Go to onionskin.studio</a></Button></div>}
       {ready && <>
