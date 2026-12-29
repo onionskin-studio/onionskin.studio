@@ -2,7 +2,7 @@
 // The React UI (src/app) reads it through useEngine() and calls its exported actions; every change notifies the UI.
 import { EXAMPLES } from "../examples.js";
 import { SIMS, simulate } from "../physics.js";
-import { paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, offFrame, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, textParts, trims, strokeD, textAnimDefault, cleanTextAnim, TEXT_BY, TEXT_ORDER, TEXT_MOVE, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
+import { pagesSnap, paintColors, VAR, setGrowCenter, variantsOf, variantProps, pickVariant, toVariant, FPS, PROPS, FILL_TYPES, PATH, clamp, easeOf, EASE_LIST, layer, demo, clean, at, matrix, box, grad, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, frameSvg, offFrame, toCss, SIZES, order, outline, alpha, expand, clippers, animatedSvg, staticSvg, mainsOf, uid, toPath, refine, replay, sculpt, apply, invert, textParts, trims, strokeD, textAnimDefault, cleanTextAnim, TEXT_BY, TEXT_ORDER, TEXT_MOVE, SUPABASE_URL, SUPABASE_KEY } from "../core.js";
 import { createClient } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { ask as askFor, sure } from "./dialog.js";
@@ -1078,7 +1078,7 @@ export async function publishLibrary() { // and its marketplace listing, if it h
   if (!Object.keys(components).length) return toast("This file has no components to publish yet");
   const library = { components, at: new Date().toISOString() }, { error } = await sb.from("files").update({ library }).eq("id", f.id);
   if (error) return toast(error.message);
-  if (market.some((l) => l.id === f.id)) await sb.from("market").update({ library, name: f.name, pages: await pagesSnap(f, library) }).eq("file_id", f.id);
+  if (market.some((l) => l.id === f.id)) await sb.from("market").update({ library, name: f.name, pages: await listingPages(f, library) }).eq("file_id", f.id);
   toast(`Published ${Object.keys(components).length} components: other files can use them now`), loadLibs();
   return library;
 }
@@ -1098,10 +1098,7 @@ export const openMarket = async (on = true) => {
   for (const l of market) if (l.cover && !l.img) l.img = await kitImg(l);
   notify();
 };
-const pagesSnap = async (f, library) => { // the file's pages and frames, their components left to the library where it has them
-  const { data } = await sb.from("scenes").select("name,doc,bx,by,page_id").eq("file_id", f.id);
-  return pagesOf(f).map((p) => ({ name: p.name, frames: (data ?? []).filter((r) => r.page_id === p.id && r.doc).map(({ name, doc: d, bx, by }) => ({ name, bx, by, doc: { ...d, components: Object.fromEntries(Object.entries(d.components ?? {}).filter(([k]) => !library.components[k])) } })) })).filter((p) => p.frames.length);
-};
+const listingPages = async (f, library) => pagesSnap(pagesOf(f), (await sb.from("scenes").select("name,doc,bx,by,page_id").eq("file_id", f.id)).data ?? [], library);
 export async function useSystem(id) {
   if (!user) return location.assign("/start?kit=" + id); // signed out: with their own AI, or from there into the studio
   toast("Making your copy…");
@@ -1112,7 +1109,7 @@ export async function useSystem(id) {
 export async function listInMarket(style) {
   const f = fileOf(), library = await publishLibrary();
   if (!library) return;
-  const m = user.user_metadata ?? {}, { error } = await sb.from("market").upsert({ file_id: f.id, name: f.name, author: (m.full_name ?? m.name ?? user.email.split("@")[0]).slice(0, 60), style, library, pages: await pagesSnap(f, library) });
+  const m = user.user_metadata ?? {}, { error } = await sb.from("market").upsert({ file_id: f.id, name: f.name, author: (m.full_name ?? m.name ?? user.email.split("@")[0]).slice(0, 60), style, library, pages: await listingPages(f, library) });
   error ? toast(error.message) : (toast(`Listed in the marketplace under ${STYLES[style]}`), loadLibs());
 }
 export async function unlistFromMarket() {

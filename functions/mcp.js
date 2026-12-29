@@ -1,7 +1,7 @@
 // POST /mcp: Onionskin's tools for each user's anymcp.chat agent (MCP over Streamable HTTP, JSON responses).
 // Auth: the user's onion_ token (made by the page for anymcp.enable) or their Supabase session JWT.
 // Every tool reads and writes the user's scene in Supabase; the open editor reloads when one changes it.
-import { filmOrder, FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, prefixIds, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
+import { filmOrder, pagesSnap, FLOWS, toVariant, PROPS, FILL_TYPES, PATH, clamp, HEX, easeOf, EASE_LIST, layer, demo, clean, frameSvg, prefixIds, animatedSvg, toCss, TEXT_BY, TEXT_ORDER, TEXT_MOVE, at, mainsOf, expand, boundsOf, uid as newId, toCmds, fromCmds, anchors, insertPoint, deletePoint, curvePoint, toPath, refine, replay, sculpt, matrix, invert, apply, box, alpha, setGrowCenter, paintColors, VAR, MAX_LAYERS, MAX_PARTS, SUPABASE_URL, SUPABASE_KEY, FONT_URL } from "../core.js";
 import { INSTRUCTIONS } from "./_lib/instructions.js";
 import { GUIDE } from "./_lib/guide.js";
 import { EXAMPLES, MOTIONS, STYLE, applyMotion } from "../examples.js";
@@ -673,13 +673,16 @@ export const TOOLS = [
   { name: "libraries", description: "The user's component libraries: files that published their components, each component's id, name and parts. Place one in any file with add_layers type instance, props component (its id).", inputSchema: obj({}), annotations: RO,
     run: async (a, { env, uid }) => text((await db(env, `files?user_id=eq.${uid}&library=not.is.null&select=id,name,library`)).map((f) => ({ file: f.id, name: f.name, published: f.library.at,
       components: Object.entries(f.library.components ?? {}).map(([id, c]) => ({ id, name: c.name, parts: c.layers.map((L) => `${L.id} (${L.type}${L.text ? `: ${L.text.slice(0, 30)}` : ""})`) })) }))) },
-  { name: "publish_library", description: "Publish a file's components as a library (or a new version of it), so other files can use them; files that use it get an update to accept.", inputSchema: obj({ file: { type: "string", description: "file id (list_scenes); default the open scene's file" } }),
+  { name: "publish_library", description: "Publish a file's components as a library (or a new version of it), so other files can use them; files that use it get an update to accept. If the file is listed in the marketplace, its listing takes the new version too, pages and frames included.", inputSchema: obj({ file: { type: "string", description: "file id (list_scenes); default the open scene's file" } }),
     run: async (a, { env, uid }) => {
-      const fid = a.file ?? (await load(env, uid)).file_id, rows = await db(env, `scenes?file_id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}&select=doc`), components = {};
+      const fid = a.file ?? (await load(env, uid)).file_id, mine = `file_id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}`, rows = await db(env, `scenes?${mine}&select=name,doc,bx,by,page_id`), components = {};
       for (const r of rows) { const d = clean(r.doc); if (d) Object.assign(components, mainsOf(d)); }
       if (!Object.keys(components).length) throw new Error("That file has no components yet (make_component first)");
-      await db(env, `files?id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ library: { components, at: new Date().toISOString() } }) });
-      return text({ published: Object.entries(components).map(([id, c]) => `${id} (${c.name})`) });
+      const library = { components, at: new Date().toISOString() }, [[listed], pages] = await Promise.all([db(env, `market?${mine}&select=file_id`), db(env, `pages?${mine}&select=id,name&order=created_at`)]);
+      await db(env, `files?id=eq.${encodeURIComponent(fid)}&user_id=eq.${uid}`, { method: "PATCH", body: JSON.stringify({ library }) });
+      const snap = listed && pagesSnap(pages, rows, library);
+      if (snap) await db(env, `market?${mine}`, { method: "PATCH", body: JSON.stringify({ library, pages: snap }) });
+      return text({ published: Object.entries(components).map(([id, c]) => `${id} (${c.name})`), ...(snap && { marketplace: snap.map((p) => `${p.name}: ${p.frames.map((f) => f.name).join(", ")}`) }) });
     } },
   { name: "make_component", description: 'Make a layer (with what is attached to it) a main component, or with off: true stop. Copies are add_layers type "instance" with props component (the id this returns), x/y, scale, start (s), overrides {partId: {text, fill, hidden}} (a part of a copy inside it: "copyId/partId"); changing the main updates every copy on every page of the file. guide "components".',
     inputSchema: obj({ scene: SCENE, layer: { type: "string" }, off: { type: "boolean" } }, ["layer"]),

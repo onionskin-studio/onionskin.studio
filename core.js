@@ -703,6 +703,8 @@ export function toCss(doc, name = "scene") {
 
 // A page's frames as a film: its shots in board order, left to right (as arrange_frames lays them out), each playing once for its duration.
 export const filmOrder = (rows) => [...rows].sort((p, q) => p.bx - q.bx || p.by - q.by);
+// a marketplace listing's pages: each with its frames (left to right, so the first is the cover), their components left to the library where it has them
+export const pagesSnap = (pages, rows, library) => pages.map((p) => ({ name: p.name, frames: filmOrder(rows.filter((r) => r.page_id === p.id && r.doc)).map(({ name, doc: d, bx, by }) => ({ name, bx, by, doc: { ...d, components: Object.fromEntries(Object.entries(d.components ?? {}).filter(([k]) => !library.components[k])) } })) })).filter((p) => p.frames.length);
 
 // ---- sculpting, like clay (the editor's sculpt brush and the agent's sculpt tool) ----
 // A rect or ellipse as path data around its centre, so it can be reshaped: an ellipse as 8 smooth points, a rect's rounded corners as curves.
