@@ -1098,6 +1098,28 @@ export const openMarket = async (on = true) => {
   for (const l of market) if (l.cover && !l.img) l.img = await kitImg(l);
   notify();
 };
+// A system's example screens, for its preview: the frames on its Examples and Wireframe pages, newest first, each with its phone version.
+// First frames at once, then playing, drawn off the main thread like an embed. Blank cards hold their place while they load.
+export async function loadScreens(id) {
+  const l = market.find((x) => x.id === id);
+  if (!l || l.screens) return;
+  const blank = () => ({ name: "", shots: [{ w: 1440, h: 900 }, { w: 390, h: 844 }] });
+  l.screens = [blank(), blank()];
+  const { data } = await sb.from("market").select("pages").eq("file_id", id).maybeSingle(), groups = {};
+  for (const f of (data?.pages ?? []).filter((p) => /^(examples|wireframe)$/i.test(p.name)).flatMap((p) => p.frames)) {
+    const doc = clean({ ...f.doc, components: { ...l.library.components, ...f.doc?.components } }), name = f.name.replace(/ — Mobile$/, "");
+    if (doc) (groups[name] ??= []).push({ w: doc.w, h: doc.h, bg: doc.bg, doc });
+  }
+  l.screens = Object.entries(groups).map(([name, shots]) => ({ name, shots })).reverse(), notify();
+  const shots = l.screens.flatMap((g) => g.shots);
+  if (!shots.length) return;
+  for (const x of shots) await fontsLoaded(x.doc), (x.img = frameSvg_(x.doc, 0)), notify();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const wk = new Worker(new URL("./embedWorker.js", import.meta.url), { type: "module" });
+  let left = shots.length;
+  wk.onmessage = ({ data: { scene, svg } }) => { (shots[scene].img = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }))), notify(), --left || wk.terminate(); };
+  shots.forEach(({ doc }, scene) => wk.postMessage({ scene, doc, id: "s" }));
+}
 const listingPages = async (f, library) => pagesSnap(pagesOf(f), (await sb.from("scenes").select("name,doc,bx,by,page_id").eq("file_id", f.id)).data ?? [], library);
 export async function useSystem(id) {
   if (!user) return location.assign("/start?kit=" + id); // signed out: with their own AI, or from there into the studio
