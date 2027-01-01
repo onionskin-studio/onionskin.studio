@@ -1,4 +1,4 @@
-// /embed/<share slug>: a published scene as a looping animated SVG (for <img> on any site, e.g. our landing demo); ?still gives its resting frame instead.
+// /embed/<share slug>: a published scene as a looping animated SVG (for <img> on any site, e.g. our landing demo); ?still gives its resting frame (its poster moment, if it has one) instead.
 // Served as stored in embeds: the owner's editor re-renders it on every save (a render can be too heavy for a Worker's CPU). Rendered here only if none is stored yet.
 // No .svg in the URL: the zone caches *.svg in browsers for 4 h. Browsers revalidate each load (ETag), so an edit shows up on the next visit.
 import { clean, expand, embedSvgs, SUPABASE_URL, SUPABASE_KEY } from "../../core.js";

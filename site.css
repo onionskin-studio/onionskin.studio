@@ -83,7 +83,7 @@ a:hover > .mark, a:focus-visible > .mark { animation: mark-pop .55s ease-in-out;
 
 /* the demo: this page as an Onionskin scene, exported as an animated SVG */
 .demo { margin: 0; }
-.demo img { display: block; width: 100%; height: auto; border-radius: 16px; border: 2px solid #d6d3d1; box-shadow: 0 20px 50px #2a17501a; background: #fff; }
+.demo img, .demo video { display: block; width: 100%; height: auto; border-radius: 16px; border: 2px solid #d6d3d1; box-shadow: 0 20px 50px #2a17501a; background: #fff; }
 
 section.band { scroll-margin-top: 56px; padding: 72px 0; border-top: 1px solid var(--line); }
 section.band h2 { font-weight: 700; font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -.02em; margin: 0 0 10px; }
@@ -105,8 +105,12 @@ footer a:hover { color: var(--ink); }
 /* two columns: copy beside a live export */
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
 .split > * { min-width: 0; } /* a long line (the MCP URL) scrolls in its box instead of widening the page on phones */
-.demo.live img { border-width: 1px; box-shadow: 0 12px 32px #2a17501a; }
+.demo.live img, .demo.live video { border-width: 1px; box-shadow: 0 12px 32px #2a17501a; }
 .demo figcaption, .strip figcaption { margin-top: 10px; color: var(--mute); font-size: 14px; }
+/* animations: a big one, then two side by side */
+.reel { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 24px; }
+.reel > :first-child { grid-column: 1 / -1; }
+.reel figcaption strong { color: var(--ink); }
 .ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
 .ticks li { padding-left: 28px; position: relative; color: var(--mute); }
 .ticks li::before { content: ""; position: absolute; left: 0; top: .45em; width: 14px; height: 14px; border-radius: 50%; background: var(--acc2); box-shadow: inset 0 0 0 4px var(--acc2), inset 0 0 0 14px var(--acc); }
@@ -159,6 +163,7 @@ code { font: 500 .9em ui-monospace, SFMono-Regular, Menlo, monospace; }
   .hero { grid-template-columns: 1fr; padding-top: 24px; }
   .cards, .cards.four, .split { grid-template-columns: 1fr; }
   .split { gap: 32px; }
+  .reel { grid-template-columns: 1fr; }
   .term { grid-template-columns: 1fr; }
   #systems .demo { order: 1; }
   .nav .btn { padding: 8px 14px; }

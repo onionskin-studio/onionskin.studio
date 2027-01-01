@@ -531,7 +531,10 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
     }
     body += layerSvg(doc, L, 0, i, `s${i}`);
     const T = L.hold > 1 ? dense : ts, on = L.hold > 1 ? dense.map((_, j) => drawn[j ? Math.ceil(j / 2) - (j % 2) : 0].has(L)) : on0;
-    const M = T.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = T.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = T.map((t) => at(L, "fill", t)), SC = T.map((t) => at(L, "stroke", t));
+    const M0 = T.map((t) => `matrix(${matrix(doc, L, t).map(r).join(",")})`), O = T.map((t, k) => (on[k] ? r(alpha(doc, L, t)) : 0)), F = T.map((t) => at(L, "fill", t)), SC = T.map((t) => at(L, "stroke", t));
+    // while it can't be seen (this frame and both beside it) it holds still: nothing to write for those frames
+    const unseen = (a) => { let h = a[0]; return a.map((v, j) => (O[j] || O[j - 1] || O[j + 1] ? (h = v) : h)); };
+    const M = unseen(M0);
     const vary = [M, O, F, SC].map((a) => a.some((v) => v !== a[0]));
     if (vary.some(Boolean) || !on[0]) {
       const k = keep(T.map((_, j) => `${M[j]}|${O[j]}|${F[j]}|${SC[j]}`));
@@ -541,8 +544,8 @@ export function animatedSvg(doc0, { fps = 30, transparent = false, id = "os" } =
       if (vary[3]) css += `#${id}-g${i} *{stroke:inherit}`;
     }
     const S = shapeAt(doc, L, 0) !== null && T.map((t) => shapeAt(doc, L, t));
-    if (S) animD(`s${i}`, S, undefined, T);
-    if (trims(L)) animD(`s${i}t`, T.map((t) => strokeD(doc, L, t)), undefined, T);
+    if (S) animD(`s${i}`, unseen(S), undefined, T);
+    if (trims(L)) animD(`s${i}t`, unseen(T.map((t) => strokeD(doc, L, t))), undefined, T);
     if (L.type === "text" && textParts(doc, L, 0)) {
       const P = T.map((t) => textParts(doc, L, t).parts);
       P[0].forEach((_, u) => {
@@ -740,7 +743,7 @@ export const sculpt = (cmds, x, y, r, dx, dy) => cmds.map((s) => [s[0], ...s.sli
 
 // A published scene on someone's site (/embed/<share>): it loops, and its still (for people who turn off motion) is where it comes to rest. ver: a hash of the SVG, the ETag.
 export async function embedSvgs(doc, id) {
-  const svg = animatedSvg({ ...doc, loop: true }, { id, fps: 24 }).svg, still = staticSvg(doc, doc.loop ? 0 : doc.duration, { id });
+  const svg = animatedSvg({ ...doc, loop: true }, { id, fps: 24 }).svg, still = staticSvg(doc, doc.poster ?? (doc.loop ? 0 : doc.duration), { id });
   const ver = [...new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(svg + still)))].map((x) => x.toString(16).padStart(2, "0")).join("");
   return { ver, svg, still };
 }

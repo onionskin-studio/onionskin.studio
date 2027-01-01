@@ -63,7 +63,6 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
         <p>Keyframes, easings and an onion skin for the parts of an interface that move: buttons that press, charts that draw in, toasts and modals that arrive the right way.</p>
         <ul class="ticks">
           <li><strong>Presets and physics.</strong> Press, pop, settle, drop and follow become ordinary keyframes you can tweak.</li>
-          <li><strong>Rigs and depth.</strong> Bones with two-bone IK, a 2.5D camera, components with variants.</li>
           <li><strong>Ships as code.</strong> Every move exports as CSS @keyframes or an animated SVG that your agent builds straight into your site, like the logo here.</li>
         </ul>
       </div>
@@ -71,6 +70,27 @@ if (location.hash.startsWith("#d=")) location.replace("/app" + location.hash); /
         <picture><source srcset="/embed/1otsemj67h?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/1otsemj67h" width="1440" height="900" loading="lazy" alt="The Onionskin logo, playing: its discs wobble, spread apart in depth, then stack back together."></picture>
         <figcaption>Exported from Onionskin, playing live: no video, no hand-written CSS.</figcaption>
       </figure>
+    </div>
+  </section>
+
+  <section class="band" id="animation" aria-labelledby="animation-h">
+    <div class="wrap">
+      <h2 id="animation-h">Not just interfaces</h2>
+      <p>The same canvas makes full animations: pop-up books with a camera and depth, characters with bones, product videos. An agent made all three of these.</p>
+      <div class="reel">
+        <figure class="demo live">
+          <video src="/lighthouse.mp4" poster="/lighthouse.webp" width="1280" height="800" muted loop playsinline preload="none" role="img" aria-label="A pop-up book called The Lighthouse, playing: a lighthouse at night with a whale surfacing, then the camera pulls back, the book shuts and opens again at sunset."></video>
+          <figcaption><strong>A pop-up book.</strong> Flat paper layers, tilted and lit in 2.5D. <a href="/s/wbcy6cbpke">Open the scene</a></figcaption>
+        </figure>
+        <figure class="demo live">
+          <picture><source srcset="/embed/choidgq7kd?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/choidgq7kd" width="800" height="450" loading="lazy" alt="Pip, a character in a purple hoodie, draws a circle in the air; it becomes a ball that bounces away, and Pip runs after it."></picture>
+          <figcaption><strong>A character.</strong> A rig with bones, and a ball that really bounces. <a href="/s/choidgq7kd">Open the scene</a></figcaption>
+        </figure>
+        <figure class="demo live">
+          <picture><source srcset="/embed/7sc579b6cs?still" media="(prefers-reduced-motion: reduce)"><img src="/embed/7sc579b6cs" width="1280" height="720" loading="lazy" alt="A short product video for Agent Keyboard: a request is typed, the change ships, and feedback comes back."></picture>
+          <figcaption><strong>A product video.</strong> Agent Keyboard, from request to shipped. <a href="/s/7sc579b6cs">Open the scene</a></figcaption>
+        </figure>
+      </div>
     </div>
   </section>
 
@@ -196,6 +216,8 @@ new IntersectionObserver((es, io) => es.forEach((e) => e.isIntersecting && (e.ta
 // The logo pops in once, then its circles wobble again every 5s: replayed from 0.9s in (after its 0.6s delay), where they're already at rest, so it never disappears
 const logo = document.querySelector(".mark.intro").getAnimations({ subtree: true }).filter((a) => a.animationName?.startsWith("mk-a"));
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) { const again = () => Promise.all(logo.map((a) => a.finished)).then(() => setTimeout(() => { logo.forEach((a) => { a.currentTime = 1500; a.play(); }); again(); }, 1450)); again(); }
+// The pop-up book plays only while it's in view (never with reduced motion: then its poster stays)
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) new IntersectionObserver(([e]) => (e.isIntersecting ? e.target.play().catch(() => {}) : e.target.pause()), { threshold: 0.25 }).observe(document.querySelector(".reel video"));
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }); });
 </script>
 <script>
